@@ -43,6 +43,11 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
 
 ## 3. Historial de cambios
 
+### 2026-12-17 — Publicación en GitHub y activación de GitHub Pages (T8 completada)
+- Creado repositorio público de código `https://github.com/AndresAguiarMarmol/seguimiento-chris` y activado **GitHub Pages** en `https://andresaguiarmarmol.github.io/seguimiento-chris/` (HTTPS forzado, rama `main`).
+- Creado repositorio privado de datos `https://github.com/AndresAguiarMarmol/seguimiento-chris-datos` e inicializados `data/events.json`, `data/expenses.json`, `data/incidents.enc.json` y `data/config.json`.
+- Tareas `T1` a `T8` de `specs/001-seguimiento-chris/tasks.md` completadas al 100% con suite `28/28` en verde.
+
 ### 2026-12-17 — Implementación completa TDD (Spec 001), suite 28/28 en verde y repositorio Git limpio
 - Implementados bajo ciclo TDD (Red-Green) los 6 módulos puros (`auth.js`, `events.js`, `expenses.js`, `incidents.js`, `export.js`, `storage.js`) más el controlador DOM seguro anti-XSS (`main.js`).
 - Construida la interfaz HTML5 semántica (`index.html`), estilos accesibles Claro/Oscuro y `@media print` (`assets/css/custom.css`), icono SVG y manifiesto PWA (`manifest.json`), además de `README.md` y `.gitignore`.

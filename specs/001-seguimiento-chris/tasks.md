@@ -21,5 +21,5 @@
 - [x] **T7. Construir interfaz semántica (`index.html`, `assets/css/custom.css`, `manifest.json`) y controlador DOM seguro (`assets/js/main.js`).** RF-1 a RF-28, RNF-1 a RNF-5
   - Hecho cuando: La aplicación renderice ambos perfiles sin XSS, con `<dialog>` nativos (formularios, lightbox, confirmación, ajustes), modo Claro/Oscuro, `@media print`, footer oficial y cero errores de consola en desktop y móvil (375×667 px).
 
-- [ ] **T8. Validación integral RF por RF, documentación (`README.md`), actualización de `memory.md` y despliegue en GitHub (`seguimiento-chris` + `seguimiento-chris-datos`).** DoD completo
+- [x] **T8. Validación integral RF por RF, documentación (`README.md`), actualización de `memory.md` y despliegue en GitHub (`seguimiento-chris` + `seguimiento-chris-datos`).** DoD completo
   - Hecho cuando: Toda la suite `node --test tests/*.test.js` pase en verde, todos los RFs queden validados en navegador, `spec.md` pase a `implementada`, `memory.md` esté al día y ambos repositorios + GitHub Pages estén publicados.

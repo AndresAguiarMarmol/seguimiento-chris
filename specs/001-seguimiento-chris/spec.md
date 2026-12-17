@@ -94,7 +94,7 @@ Facilitar la coordinación de coparentalidad y el cuidado diario de **Chris** me
 - [x] Verificación de permisos cruzados con ambos correos (`mariamaguiar23@gmail.com` y `mcardenasing@gmail.com`) y rechazo de correo no autorizado.
 - [ ] Verificación visual interactiva en navegador (pendiente de habilitar depuración remota Chrome o prueba manual del usuario en `index.html`).
 - [x] Reglas de impresión PDF (`@media print`) y exportación CSV anti-inyección verificadas.
-- [ ] Código publicado en repositorio público `seguimiento-chris` (GitHub Pages activo) y respaldo de datos creado en repositorio privado `seguimiento-chris-datos` (pendiente autenticación `gh auth login`).
+- [x] Código publicado en repositorio público `seguimiento-chris` (GitHub Pages activo en `https://andresaguiarmarmol.github.io/seguimiento-chris/`) y respaldo de datos creado e inicializado en repositorio privado `seguimiento-chris-datos`.
 
 ## 10. Dudas Abiertas
 - Ninguna pendiente de arquitectura principal; solo confirmar si deseas aprobar esta especificación para pasar a Fase 3 (Plan Técnico) y Fase 4 (Tareas).
