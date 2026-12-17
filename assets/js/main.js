@@ -1382,11 +1382,49 @@
   // =========================================================================
   // CONFIGURACIÓN, RESPALDO JSON Y RESETEO DE PIN
   // =========================================================================
+  function updateTokenHint() {
+    const hint = document.getElementById('gh-token-hint');
+    const raw = document.getElementById('gh-token').value;
+    const clean = Storage.sanitizeToken(raw);
+    const fmt = Storage.detectTokenFormat(clean);
+    if (!clean) {
+      hint.textContent = '';
+      return;
+    }
+    if (fmt === 'fine-grained') {
+      hint.textContent = `✓ Formato Fine-Grained detectado (${clean.length} caracteres).`;
+      hint.style.color = 'var(--success-color)';
+    } else if (fmt === 'classic') {
+      hint.textContent = `✓ Formato Classic PAT detectado (${clean.length} caracteres).`;
+      hint.style.color = 'var(--success-color)';
+    } else {
+      hint.textContent = `⚠️ El texto pegado (${clean.length} car.) no comienza con "github_pat_" ni "ghp_". Verifica que no sea tu contraseña o PIN autocompletado.`;
+      hint.style.color = 'var(--warning-color)';
+    }
+  }
+
+  function showGhStatus(message, isError = false) {
+    const el = document.getElementById('gh-status-msg');
+    if (!message) {
+      el.classList.add('hidden');
+      el.textContent = '';
+      return;
+    }
+    el.textContent = message;
+    el.style.background = isError ? 'var(--danger-soft)' : 'var(--success-soft)';
+    el.style.color = isError ? 'var(--danger-color)' : 'var(--success-color)';
+    el.classList.remove('hidden');
+  }
+
   function openSettingsModal() {
     document.getElementById('gh-owner').value = ghConfig.owner || 'AndresAguiarMarmol';
     document.getElementById('gh-repo').value = ghConfig.repo || 'seguimiento-chris-datos';
     document.getElementById('gh-branch').value = ghConfig.branch || 'main';
-    document.getElementById('gh-token').value = ghConfig.token || '';
+    const tokenInput = document.getElementById('gh-token');
+    tokenInput.type = 'password';
+    tokenInput.value = ghConfig.token || '';
+    showGhStatus('');
+    updateTokenHint();
     const perms = Auth.getPermissions(session);
     document.getElementById('settings-backup-section').classList.toggle('hidden', !session);
     document.getElementById('settings-pins-section').classList.toggle('hidden', !perms.canResetPins);
@@ -1395,20 +1433,38 @@
 
   async function handleSaveGhConfig(e) {
     e.preventDefault();
-    ghConfig = {
+    showGhStatus('');
+    const candidate = {
       owner: document.getElementById('gh-owner').value.trim(),
       repo: document.getElementById('gh-repo').value.trim(),
       branch: document.getElementById('gh-branch').value.trim() || 'main',
-      token: document.getElementById('gh-token').value.trim()
+      token: Storage.sanitizeToken(document.getElementById('gh-token').value)
     };
+    document.getElementById('gh-token').value = candidate.token;
+    updateTokenHint();
+
+    if (!Storage.isGitHubConfigReady(candidate)) {
+      ghConfig = candidate;
+      Storage.safeWriteLocal(KEYS.GH_CONFIG, ghConfig);
+      document.getElementById('dialog-settings').close();
+      updateSyncBadge();
+      showToast('Configuración guardada en modo local.');
+      return;
+    }
+
+    showGhStatus('Verificando credenciales y permisos en GitHub...', false);
+    const check = await Storage.testGitHubConnection(candidate);
+    if (!check.ok) {
+      showGhStatus(check.message, true);
+      showToast(check.message, 'error');
+      return;
+    }
+
+    ghConfig = candidate;
     Storage.safeWriteLocal(KEYS.GH_CONFIG, ghConfig);
     document.getElementById('dialog-settings').close();
     updateSyncBadge();
-    if (Storage.isGitHubConfigReady(ghConfig)) {
-      await pullFromGitHub(false);
-    } else {
-      showToast('Configuración guardada en modo local.');
-    }
+    await pullFromGitHub(false);
   }
 
   function handleExportJsonBackup() {
@@ -1560,10 +1616,25 @@
 
     // Configuración
     document.getElementById('form-gh-config').addEventListener('submit', handleSaveGhConfig);
+    document.getElementById('gh-token').addEventListener('input', updateTokenHint);
+    document.getElementById('btn-toggle-gh-token').addEventListener('click', () => {
+      const inp = document.getElementById('gh-token');
+      const showing = inp.type === 'text';
+      inp.type = showing ? 'password' : 'text';
+      const btn = document.getElementById('btn-toggle-gh-token');
+      btn.textContent = '';
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', showing ? 'eye' : 'eye-off');
+      icon.className = 'w-4 h-4';
+      btn.appendChild(icon);
+      refreshIcons();
+    });
     document.getElementById('btn-gh-disconnect').addEventListener('click', () => {
       ghConfig.token = '';
       Storage.safeWriteLocal(KEYS.GH_CONFIG, ghConfig);
       document.getElementById('gh-token').value = '';
+      showGhStatus('');
+      updateTokenHint();
       updateSyncBadge();
       showToast('Token desconectado de este dispositivo.');
     });

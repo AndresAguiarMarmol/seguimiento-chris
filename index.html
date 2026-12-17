@@ -578,10 +578,17 @@
           </div>
           <div class="sm:col-span-2">
             <label for="gh-token" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Fine-Grained Token (PAT solo en este dispositivo)</label>
-            <input id="gh-token" type="password" placeholder="github_pat_..." autocomplete="off" class="field-input">
+            <div class="flex items-center gap-1.5">
+              <input id="gh-token" name="gh_pat_device" type="password" placeholder="github_pat_..." autocomplete="new-password" spellcheck="false" autocapitalize="off" autocorrect="off" class="field-input flex-1">
+              <button id="btn-toggle-gh-token" type="button" class="btn-base btn-soft btn-icon" aria-label="Mostrar u ocultar token" title="Mostrar / ocultar token">
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <p id="gh-token-hint" class="text-xs mt-1" style="color: var(--text-secondary);"></p>
           </div>
         </div>
-        <p class="text-xs" style="color: var(--text-secondary);">El token se guarda únicamente en este navegador y jamás se incluye en el código fuente.</p>
+        <p id="gh-status-msg" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" role="alert"></p>
+        <p class="text-xs" style="color: var(--text-secondary);">El token se guarda únicamente en este navegador y jamás se incluye en el código fuente. En GitHub debe tener permiso <strong>Contents: Read and write</strong> sobre <code>seguimiento-chris-datos</code>.</p>
         <div class="flex items-center gap-2 flex-wrap">
           <button type="submit" class="btn-base btn-primary">Guardar y sincronizar</button>
           <button id="btn-gh-disconnect" type="button" class="btn-base btn-soft">Desconectar token</button>

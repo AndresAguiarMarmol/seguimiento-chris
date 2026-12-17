@@ -43,6 +43,11 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
 
 ## 3. Historial de cambios
 
+### 2026-12-17 — Saneamiento de PAT GitHub y diagnóstico interactivo de conexión
+- Añadidos `sanitizeToken`, `detectTokenFormat` y `testGitHubConnection` en `assets/js/storage.js` para limpiar espacios/comillas/prefijos `Bearer` en tokens pegados, evitar envío innecesario de `Content-Type` en `GET`, y diferenciar errores HTTP 401 (`Bad credentials`), 403 (falta `Contents: Read and write`) y 404 (repo fuera del alcance del token).
+- Añadido botón mostrar/ocultar token, `autocomplete="new-password"` (evita sobrescritura por autocompletado de contraseña/PIN del navegador), indicador en vivo de formato (`github_pat_` / `ghp_`) y validación previa al cerrar el modal de Configuración.
+- Suite ampliada a `30/30` pruebas en verde.
+
 ### 2026-12-17 — Publicación en GitHub y activación de GitHub Pages (T8 completada)
 - Creado repositorio público de código `https://github.com/AndresAguiarMarmol/seguimiento-chris` y activado **GitHub Pages** en `https://andresaguiarmarmol.github.io/seguimiento-chris/` (HTTPS forzado, rama `main`).
 - Creado repositorio privado de datos `https://github.com/AndresAguiarMarmol/seguimiento-chris-datos` e inicializados `data/events.json`, `data/expenses.json`, `data/incidents.enc.json` y `data/config.json`.

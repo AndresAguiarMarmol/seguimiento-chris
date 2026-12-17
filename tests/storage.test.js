@@ -84,3 +84,38 @@ test('RF-25: detecta configuración incompleta para operar en modo offline sin l
     true
   );
 });
+
+test('RF-24: limpia espacios, prefijos Bearer/token y comillas al pegar un PAT de GitHub', () => {
+  assert.equal(storage.sanitizeToken('  Bearer "github_pat_abc 123\n" '), 'github_pat_abc123');
+  assert.equal(storage.sanitizeToken('token ghp_XYZ987'), 'ghp_XYZ987');
+  assert.equal(storage.detectTokenFormat('github_pat_11ABC'), 'fine-grained');
+  assert.equal(storage.detectTokenFormat('ghp_123456'), 'classic');
+  assert.equal(storage.detectTokenFormat('mi-clave-1234'), 'unknown');
+});
+
+test('RF-24: entrega diagnósticos claros ante HTTP 401, 403, 404 y 200 en testGitHubConnection', async () => {
+  const cfg = { owner: 'AndresAguiarMarmol', repo: 'seguimiento-chris-datos', branch: 'main', token: 'github_pat_fake' };
+
+  const res401 = await storage.testGitHubConnection(cfg, async () => ({
+    ok: false, status: 401, json: async () => ({ message: 'Bad credentials' })
+  }));
+  assert.equal(res401.ok, false);
+  assert.match(res401.message, /Token inválido|Bad credentials/i);
+
+  const res403 = await storage.testGitHubConnection(cfg, async () => ({
+    ok: false, status: 403, json: async () => ({ message: 'Resource not accessible by personal access token' })
+  }));
+  assert.equal(res403.ok, false);
+  assert.match(res403.message, /Contents/i);
+
+  const res404 = await storage.testGitHubConnection(cfg, async () => ({
+    ok: false, status: 404, json: async () => ({ message: 'Not Found' })
+  }));
+  assert.equal(res404.ok, false);
+  assert.match(res404.message, /seguimiento-chris-datos/i);
+
+  const res200 = await storage.testGitHubConnection(cfg, async () => ({
+    ok: true, status: 200, json: async () => ({ permissions: { push: true } })
+  }));
+  assert.equal(res200.ok, true);
+});

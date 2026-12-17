@@ -14,12 +14,28 @@
     token: ''
   });
 
+  function sanitizeToken(token) {
+    return String(token || '')
+      .trim()
+      .replace(/^(?:bearer|token)\s+/i, '')
+      .replace(/^["']+|["']+$/g, '')
+      .replace(/\s+/g, '');
+  }
+
+  function detectTokenFormat(token) {
+    const clean = sanitizeToken(token);
+    if (!clean) return 'empty';
+    if (clean.startsWith('github_pat_')) return 'fine-grained';
+    if (/^(?:ghp|gho|ghu|ghs)_/.test(clean)) return 'classic';
+    return 'unknown';
+  }
+
   function isGitHubConfigReady(config) {
     return Boolean(
       config &&
       String(config.owner || '').trim() &&
       String(config.repo || '').trim() &&
-      String(config.token || '').trim()
+      sanitizeToken(config.token)
     );
   }
 
@@ -93,20 +109,68 @@
     return `https://api.github.com/repos/${owner}/${repo}/contents/${cleanPath}`;
   }
 
-  function buildHeaders(token) {
-    return {
+  function buildHeaders(token, withJsonBody = false) {
+    const headers = {
       Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${String(token).trim()}`,
-      'Content-Type': 'application/json',
+      Authorization: `Bearer ${sanitizeToken(token)}`,
       'X-GitHub-Api-Version': '2022-11-28'
     };
+    if (withJsonBody) {
+      headers['Content-Type'] = 'application/json';
+    }
+    return headers;
+  }
+
+  async function testGitHubConnection(config, fetchImpl = fetch) {
+    if (!isGitHubConfigReady(config)) {
+      return { ok: false, message: 'Completa usuario, repositorio y token de GitHub.' };
+    }
+    const cleanToken = sanitizeToken(config.token);
+    const owner = encodeURIComponent(String(config.owner).trim());
+    const repo = encodeURIComponent(String(config.repo).trim());
+    const url = `https://api.github.com/repos/${owner}/${repo}/contents/data/events.json?ref=${encodeURIComponent(String(config.branch || 'main').trim())}`;
+
+    try {
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        headers: buildHeaders(cleanToken, false)
+      });
+      if (res.ok || res.status === 404) {
+        if (res.status === 404) {
+          return {
+            ok: false,
+            status: 404,
+            message: `No se encontró "${config.owner}/${config.repo}" o el Fine-Grained Token no incluyó ese repositorio en "Only select repositories".`
+          };
+        }
+        return { ok: true, status: res.status, message: 'Conexión verificada correctamente con GitHub.' };
+      }
+      if (res.status === 401) {
+        return {
+          ok: false,
+          status: 401,
+          message: 'Bad credentials (401): Token inválido, truncado, expirado o sobrescrito por el autocompletado del navegador. Verifica que comience con "github_pat_" o "ghp_" y genera uno nuevo si hace falta.'
+        };
+      }
+      if (res.status === 403) {
+        return {
+          ok: false,
+          status: 403,
+          message: 'Permiso insuficiente (403): Activa el permiso "Contents: Read and write" en tu Fine-Grained Token para este repositorio.'
+        };
+      }
+      const errBody = await res.json().catch(() => ({}));
+      return { ok: false, status: res.status, message: errBody.message || `Error GitHub (${res.status}).` };
+    } catch (err) {
+      return { ok: false, message: `Error de red al conectar con GitHub: ${err.message}` };
+    }
   }
 
   async function readGitHubJsonFile(config, path, fetchImpl = fetch) {
     if (!isGitHubConfigReady(config)) return null;
     const res = await fetchImpl(buildContentsUrl(config, path), {
       method: 'GET',
-      headers: buildHeaders(config.token)
+      headers: buildHeaders(config.token, false)
     });
     if (res.status === 404) {
       return { data: null, sha: null };
@@ -138,7 +202,7 @@
 
     const res = await fetchImpl(buildPutUrl(config, path), {
       method: 'PUT',
-      headers: buildHeaders(config.token),
+      headers: buildHeaders(config.token, true),
       body: JSON.stringify(payload)
     });
 
@@ -218,7 +282,10 @@
 
   return {
     DEFAULT_CONFIG,
+    sanitizeToken,
+    detectTokenFormat,
     isGitHubConfigReady,
+    testGitHubConnection,
     encodeBase64Utf8,
     decodeBase64Utf8,
     mergeByIdAndTimestamp,
