@@ -1,0 +1,53 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const rootDir = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+const mainJs = fs.readFileSync(path.join(rootDir, 'assets/js/main.js'), 'utf8');
+const css = fs.readFileSync(path.join(rootDir, 'assets/css/custom.css'), 'utf8');
+const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
+
+test('HTML5 semántico, firma oficial y PWA manifest válidos (RF-28)', () => {
+  assert.match(html, /<header[\s>]/);
+  assert.match(html, /<nav[\s>]/);
+  assert.match(html, /<main[\s>]/);
+  assert.match(html, /<section[\s>]/);
+  assert.match(html, /<footer[\s>]/);
+  assert.ok(html.includes('Análisis/Diseño de Andrés Aguiar | Santiago de Chile'));
+  assert.equal(manifest.lang, 'es-CL');
+  assert.equal(manifest.display, 'standalone');
+});
+
+test('Todos los IDs usados en main.js existen en index.html', () => {
+  const idRegex = /getElementById\(['"]([a-zA-Z0-9_-]+)['"]\)/g;
+  const missing = [];
+  let match;
+  while ((match = idRegex.exec(mainJs)) !== null) {
+    const id = match[1];
+    if (!html.includes(`id="${id}"`) && !html.includes(`id='${id}'`)) {
+      missing.push(id);
+    }
+  }
+  assert.deepEqual(missing, [], `IDs faltantes en index.html: ${missing.join(', ')}`);
+});
+
+test('Seguridad anti-XSS: main.js no usa innerHTML ni eval ni inline onclick', () => {
+  const mainNoComments = mainJs.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const htmlNoComments = html.replace(/<!--[\s\S]*?-->/g, '');
+  assert.equal(/\binnerHTML\b/.test(mainNoComments), false, 'No se permite innerHTML en main.js');
+  assert.equal(/\beval\s*\(/.test(mainNoComments), false, 'No se permite eval en main.js');
+  assert.equal(/\bonclick\s*=/.test(htmlNoComments), false, 'No se permite onclick inline en index.html');
+});
+
+test('Modales <dialog> nativos, overscroll-behavior, tema y @media print (RF-27, RNF-1)', () => {
+  const htmlNoComments = html.replace(/<!--[\s\S]*?-->/g, '');
+  assert.equal(/role="dialog"/.test(htmlNoComments), false, 'No añadir role="dialog" redundante en <dialog> nativo');
+  assert.equal(/aria-modal="true"/.test(htmlNoComments), false, 'No añadir aria-modal redundante en <dialog> nativo');
+  assert.match(css, /dialog:modal\s*\{[^}]*overscroll-behavior:\s*contain/);
+  assert.match(css, /dialog::backdrop\s*\{[^}]*overflow:\s*hidden/);
+  assert.match(css, /@media\s+print\s*\{/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(html, /<meta name="color-scheme" content="light dark">/);
+});

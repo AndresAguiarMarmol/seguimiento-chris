@@ -1,0 +1,56 @@
+# memory.md — Memoria del proyecto Seguimiento Chris
+
+Registro de todo lo que debe preservarse entre sesiones de trabajo: arquitectura de datos, decisiones técnicas vigentes e historial de cambios.
+**Los agentes deben leer este archivo antes de empezar y actualizarlo al terminar cada tarea** (ver `AGENTS.md`).
+
+---
+
+## 1. Estructura de datos y persistencia
+
+### A. Persistencia en `localStorage` (caché local y preferencias de dispositivo)
+- **`chris_theme`**: `"light"` | `"dark"` (respeta preferencia del sistema si no existe).
+- **`chris_session`**: sesión activa `{ email, role, activeView, signedInAt }` (nunca guarda PIN ni clave en texto plano).
+- **`chris_gh_config`**: configuración de sincronización del dispositivo `{ owner, repo, branch, token }` apuntando al repositorio privado `seguimiento-chris-datos` (el token PAT jamás se almacena en el código fuente).
+- **`chris_pins`**: hashes PBKDF2/SHA-256 con sal de los PIN configurados por correo autorizado (sincronizable en `data/config.json` sin texto plano).
+- **`chris_cache_v1`**: caché local offline `{ events, expenses, incidentsEncrypted, updatedAt, pendingSync }`.
+
+### B. Persistencia maestra en GitHub (repositorio privado `seguimiento-chris-datos`)
+- `data/events.json`: arreglo de actividades y rutinas `{ id, title, cat, date, start, end, routines: { dientes, comida, siesta, bano, tareas, meds }, foodDetail, napDetail, notes, updatedBy, updatedAt }`.
+- `data/expenses.json`: arreglo de boletas/gastos `{ id, who, createdByEmail, amount, date, desc, cat, imgPath, imgDataUrl, updatedAt }`.
+- `data/incidents.enc.json`: contenedor cifrado AES-GCM (Web Crypto API) con las incidencias privadas de Mamá `{ version, iv, salt, ciphertext }` cuyo contenido plano `{ id, date, type, title, notes, updatedAt }` solo puede descifrarse en sesión `mama`.
+- `data/config.json`: metadatos no sensibles y hashes de PIN por perfil.
+
+---
+
+## 2. Decisiones vigentes
+
+Decisiones aprobadas que deben respetarse salvo indicación explícita del usuario:
+
+- **Arquitectura de 2 repositorios en GitHub (Opción 1-A):** Repositorio público `seguimiento-chris` para código y publicación en GitHub Pages; repositorio privado `seguimiento-chris-datos` para todos los datos JSON y comprobantes vía GitHub REST API (Contents API) con manejo de concurrencia (`sha`) y respaldo offline en `localStorage`.
+- **Autenticación por correo autorizado + PIN individual (Opción 2-B):**
+  - `mariamaguiar23@gmail.com` → rol `mama` (acceso total + facultad de alternar a vista `papa`).
+  - `mcardenasing@gmail.com` → rol `papa` (acceso exclusivo a vista Papá/Marvin).
+  - Validación de PIN mediante Web Crypto API (hash con sal, nunca en texto plano).
+- **Permisos granulares para Marvin (Opción 3):**
+  - Calendario: solo lectura de horarios, sin crear/editar/borrar ni exportar CSV calendario; sí marca rutinas, completa comida/siesta/notas y copia resumen WhatsApp.
+  - Gastos: puede registrar boletas, editar/eliminar **únicamente las creadas por Marvin** y exportar Excel (CSV) de Gastos.
+  - Incidencias: **cero acceso** (oculto en UI, bloqueado en lógica y cifrado en disco).
+- **Moneda y localización (Opción 5):** Pesos chilenos (`CLP`, formato `es-CL`), fechas siempre calculadas en hora local (sin bugs UTC), interfaz 100% en español.
+- **Estándar visual y cero compilación:** HTML5 semántico, Tailwind CSS CDN, CSS personalizado con variables `:root`, modo Claro/Oscuro, `<dialog>` nativos, firma obligatoria en `<footer>` (`Análisis/Diseño de Andrés Aguiar | Santiago de Chile`), sanitización anti-XSS y protección anti CSV-Injection.
+- **Metodología SDD estricta:** Constitución → Spec EARS → Clarificación → Plan → Tareas → TDD Red-Green con `node --test` → Validación integral.
+
+---
+
+## 3. Historial de cambios
+
+### 2026-12-17 — Implementación completa TDD (Spec 001), suite 28/28 en verde y repositorio Git limpio
+- Implementados bajo ciclo TDD (Red-Green) los 6 módulos puros (`auth.js`, `events.js`, `expenses.js`, `incidents.js`, `export.js`, `storage.js`) más el controlador DOM seguro anti-XSS (`main.js`).
+- Construida la interfaz HTML5 semántica (`index.html`), estilos accesibles Claro/Oscuro y `@media print` (`assets/css/custom.css`), icono SVG y manifiesto PWA (`manifest.json`), además de `README.md` y `.gitignore`.
+- Suite de pruebas automatizadas pasando al 100% (`28/28` en `tests/{auth,events,expenses,incidents,export,storage,ui-integrity}.test.js`).
+- Desvinculado el historial y remoto heredado `cv-web.git`; inicializado historial Git limpio en rama `main` listo para crear `seguimiento-chris` (público + GitHub Pages) y `seguimiento-chris-datos` (privado) tras `gh auth login`.
+
+### 2026-12-17 — Inicialización del proyecto Seguimiento Chris (Fase 0 y Fase 1 SDD)
+- Migración formal del proyecto desde plantilla base `cv-web` a **Seguimiento Chris** (`seguimiento-chris` + `seguimiento-chris-datos`).
+- Eliminación de archivos heredados obsoletos (`assets/js/{data,i18n,search}.js`, `tests/{i18n,search}.test.js`).
+- Actualización de `docs/constitution.md`, `AGENTS.md` y `memory.md` con las decisiones aprobadas por el usuario (1-A, 2-B, 3, 4, 5).
+- Creación de `specs/001-seguimiento-chris/spec.md` (estado `borrador`) en sintaxis EARS.

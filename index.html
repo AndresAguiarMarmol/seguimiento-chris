@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem('chris_theme');
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (stored === 'dark' || stored === 'light') {
+          if (meta) meta.content = stored;
+          document.documentElement.classList.toggle('dark', stored === 'dark');
+        } else {
+          if (meta) meta.content = 'light dark';
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.classList.toggle('dark', prefersDark);
+        }
+      } catch (_e) {}
+    })();
+  </script>
+  <meta name="description" content="Seguimiento Chris: calendario compartido, rutinas diarias, boletas y gastos en CLP e incidencias privadas.">
+  <meta name="theme-color" content="#1D5FD6">
+  <title>Seguimiento Chris — Calendario, Rutinas, Gastos e Incidencias</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="assets/img/icon-chris.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+  <link rel="stylesheet" href="assets/css/custom.css">
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Región accesible para anuncios de lectores de pantalla -->
+  <div id="sr-announcer" aria-live="polite" class="visually-hidden"></div>
+  <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- ===================================================================
+       PANTALLA DE ACCESO (Control por correo autorizado + PIN seguro)
+       =================================================================== -->
+  <section id="auth-screen" class="flex-1 flex items-center justify-center px-4 py-8" aria-labelledby="auth-heading">
+    <div class="surface-card w-full max-w-md p-6 sm:p-7">
+      <div class="flex items-center justify-between gap-3 mb-5">
+        <div class="flex items-center gap-3">
+          <img src="assets/img/icon-chris.svg" alt="" class="w-11 h-11 rounded-xl" width="44" height="44">
+          <div>
+            <h1 id="auth-heading" class="text-xl font-extrabold tracking-tight leading-tight">Seguimiento Chris</h1>
+            <p class="text-xs font-medium" style="color: var(--text-secondary);">Acceso privado autorizado</p>
+          </div>
+        </div>
+        <button id="btn-theme-auth" type="button" class="btn-base btn-soft btn-icon" aria-label="Cambiar tema claro u oscuro" title="Tema claro / oscuro">
+          <i data-lucide="moon" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="auth-form" novalidate class="space-y-4">
+        <div>
+          <label for="auth-email" class="block text-xs font-bold mb-1.5" style="color: var(--text-secondary);">Correo electrónico autorizado</label>
+          <input id="auth-email" name="email" type="email" required autocomplete="email" placeholder="nombre@gmail.com" class="field-input">
+        </div>
+
+        <div id="auth-pin-group">
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="auth-pin" id="auth-pin-label" class="block text-xs font-bold" style="color: var(--text-secondary);">PIN personal (4 a 12 dígitos)</label>
+            <span id="auth-pin-mode-badge" class="hidden text-xs font-bold px-2 py-0.5 rounded-full" style="background: var(--accent-soft); color: var(--accent-ink);">Primer acceso</span>
+          </div>
+          <input id="auth-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" minlength="4" maxlength="12" required autocomplete="current-password" placeholder="••••" class="field-input tabular-nums">
+        </div>
+
+        <div id="auth-pin-confirm-group" class="hidden">
+          <label for="auth-pin-confirm" class="block text-xs font-bold mb-1.5" style="color: var(--text-secondary);">Confirmar PIN personal</label>
+          <input id="auth-pin-confirm" name="pinConfirm" type="password" inputmode="numeric" pattern="[0-9]{4,12}" minlength="4" maxlength="12" autocomplete="new-password" placeholder="Repite tu PIN" class="field-input tabular-nums">
+          <p class="text-xs mt-1.5" style="color: var(--text-secondary);">Este PIN se guarda cifrado con hash PBKDF2 en tu dispositivo y en el repositorio privado si conectas GitHub.</p>
+        </div>
+
+        <p id="auth-error" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" style="background: var(--danger-soft); color: var(--danger-color);" role="alert"></p>
+
+        <button id="auth-submit-btn" type="submit" class="btn-base btn-primary w-full">
+          <i data-lucide="shield-check" class="w-4 h-4"></i>
+          <span id="auth-submit-text">Ingresar</span>
+        </button>
+      </form>
+
+      <div class="mt-5 pt-4 border-t flex items-center justify-between gap-2 text-xs" style="border-color: var(--border-color); color: var(--text-secondary);">
+        <span>¿Cambias de dispositivo?</span>
+        <button id="btn-open-gh-from-auth" type="button" class="font-bold underline" style="color: var(--accent-color);">Conectar datos GitHub</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================
+       APLICACIÓN PRINCIPAL (Visible solo tras autenticación autorizada)
+       =================================================================== -->
+  <div id="app-shell" class="hidden flex-1 flex flex-col">
+    <header class="app-header">
+      <div class="max-w-3xl mx-auto px-4 py-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img src="assets/img/icon-chris.svg" alt="" class="w-9 h-9 rounded-lg flex-shrink-0" width="36" height="36">
+            <div class="min-w-0">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight truncate">Seguimiento Chris</h1>
+              <div class="flex items-center gap-2 text-xs" style="color: var(--text-secondary);">
+                <span id="header-user-label" class="font-semibold truncate"></span>
+                <button id="btn-sync-status" type="button" class="no-print inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline" title="Sincronizar con GitHub">
+                  <span id="sync-dot" class="w-2 h-2 rounded-full inline-block" style="background: var(--warning-color);"></span>
+                  <span id="sync-text">Modo local</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-wrap no-print">
+            <!-- Selector de modo: visible EXCLUSIVAMENTE para mariamaguiar23@gmail.com -->
+            <div id="mode-switch-wrap" class="mode-switch hidden" role="group" aria-label="Cambiar vista de perfil">
+              <button id="btn-mode-mama" type="button" class="mode-pill active-mama">Modo Mamá</button>
+              <button id="btn-mode-papa" type="button" class="mode-pill">Vista Papá</button>
+            </div>
+
+            <button id="btn-print" type="button" class="btn-base btn-soft btn-icon" aria-label="Imprimir o guardar en PDF" title="Imprimir / PDF">
+              <i data-lucide="printer" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-theme" type="button" class="btn-base btn-soft btn-icon" aria-label="Cambiar tema claro u oscuro" title="Tema claro / oscuro">
+              <i data-lucide="moon" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-settings" type="button" class="btn-base btn-soft btn-icon" aria-label="Configuración y sincronización GitHub" title="Configuración y GitHub">
+              <i data-lucide="settings" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-logout" type="button" class="btn-base btn-danger-soft btn-icon" aria-label="Cerrar sesión" title="Cerrar sesión">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="banner-papa" class="hidden mt-2.5 px-3 py-2 rounded-lg text-xs font-medium flex items-start gap-2" style="background: var(--papa-soft); color: var(--papa-ink);">
+          <i data-lucide="lock" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
+          <span><strong>Vista Papá (Marvin):</strong> Horarios protegidos en solo lectura. Puedes marcar las rutinas de Chris, anotar comida/siesta/notas y gestionar tus propias boletas de gastos.</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 w-full max-w-3xl mx-auto px-4 pt-4">
+      <!-- Navegación principal por pestañas -->
+      <nav class="no-print flex gap-2 mb-4 overflow-x-auto pb-1" role="tablist" aria-label="Secciones de Seguimiento Chris">
+        <button id="tab-cal" type="button" role="tab" aria-selected="true" aria-controls="sec-cal" class="tab-btn">
+          <i data-lucide="calendar-days" class="w-4 h-4"></i>
+          <span>Calendario</span>
+        </button>
+        <button id="tab-gas" type="button" role="tab" aria-selected="false" aria-controls="sec-gas" class="tab-btn">
+          <i data-lucide="receipt" class="w-4 h-4"></i>
+          <span>Boletas y Gastos</span>
+        </button>
+        <button id="tab-inc" type="button" role="tab" aria-selected="false" aria-controls="sec-inc" class="tab-btn hidden">
+          <i data-lucide="shield-alert" class="w-4 h-4"></i>
+          <span>Incidencias</span>
+        </button>
+      </nav>
+
+      <!-- =============================================================
+           SECCIÓN 1: CALENDARIO Y RUTINAS
+           ============================================================= -->
+      <section id="sec-cal" role="tabpanel" aria-labelledby="tab-cal">
+        <div class="no-print flex items-center justify-between gap-2 flex-wrap mb-3">
+          <button id="btn-new-ev" type="button" class="btn-base btn-primary">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Nueva actividad / visita</span>
+          </button>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="btn-copy-summary" type="button" class="btn-base btn-soft">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span>Copiar resumen</span>
+            </button>
+            <button id="btn-exp-cal" type="button" class="btn-base btn-success">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              <span>Excel</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="no-print grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4">
+          <div>
+            <label for="filter-cat" class="visually-hidden">Filtrar por categoría</label>
+            <select id="filter-cat" class="field-input">
+              <option value="all">Todas las categorías</option>
+              <option value="visita">Visita Papá (Marvin)</option>
+              <option value="colegio">Colegio / Jardín</option>
+              <option value="medico">Médico / Salud</option>
+              <option value="taller">Deporte / Taller</option>
+              <option value="otro">Otro</option>
+            </select>
+          </div>
+          <div>
+            <label for="search-cal" class="visually-hidden">Buscar actividades</label>
+            <input id="search-cal" type="search" placeholder="Buscar actividad, fecha o nota..." class="field-input">
+          </div>
+        </div>
+
+        <div id="events-list" class="space-y-3"></div>
+      </section>
+
+      <!-- =============================================================
+           SECCIÓN 2: BOLETAS Y GASTOS (CLP)
+           ============================================================= -->
+      <section id="sec-gas" role="tabpanel" aria-labelledby="tab-gas" class="hidden">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
+          <div class="surface-card p-3 text-center">
+            <span class="block text-xs font-semibold" style="color: var(--text-secondary);">Total General</span>
+            <strong id="stat-total" class="text-base sm:text-lg font-extrabold tabular-nums">$0</strong>
+          </div>
+          <div class="surface-card p-3 text-center">
+            <span class="block text-xs font-semibold" style="color: var(--text-secondary);">Mamá</span>
+            <strong id="stat-mama" class="text-base sm:text-lg font-extrabold tabular-nums" style="color: var(--accent-color);">$0</strong>
+          </div>
+          <div class="surface-card p-3 text-center">
+            <span class="block text-xs font-semibold" style="color: var(--text-secondary);">Marvin</span>
+            <strong id="stat-marvin" class="text-base sm:text-lg font-extrabold tabular-nums" style="color: var(--papa-color);">$0</strong>
+          </div>
+          <div class="surface-card p-3 text-center">
+            <span id="stat-balance-label" class="block text-xs font-semibold" style="color: var(--text-secondary);">Diferencia</span>
+            <strong id="stat-diff" class="text-base sm:text-lg font-extrabold tabular-nums">$0</strong>
+          </div>
+        </div>
+
+        <div class="no-print flex items-center justify-between gap-2 flex-wrap mb-3">
+          <button id="btn-new-gas" type="button" class="btn-base btn-primary">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Registrar boleta / gasto</span>
+          </button>
+          <button id="btn-exp-gas" type="button" class="btn-base btn-success">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+            <span>Exportar gastos (Excel)</span>
+          </button>
+        </div>
+
+        <div class="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
+          <select id="filter-who" class="field-input" aria-label="Filtrar por responsable">
+            <option value="all">Todos (Mamá y Marvin)</option>
+            <option value="Mamá">Solo Mamá</option>
+            <option value="Marvin">Solo Marvin</option>
+          </select>
+          <select id="filter-gas-cat" class="field-input" aria-label="Filtrar por categoría de gasto">
+            <option value="all">Todas las categorías</option>
+            <option value="Alimentación">Alimentación</option>
+            <option value="Salud / Farmacia">Salud / Farmacia</option>
+            <option value="Ropa / Calzado">Ropa / Calzado</option>
+            <option value="Colegio / Útiles">Colegio / Útiles</option>
+            <option value="Recreación / Paseos">Recreación / Paseos</option>
+            <option value="Otro">Otro</option>
+          </select>
+          <input id="filter-gas-month" type="month" class="field-input" aria-label="Filtrar por mes">
+          <input id="search-gas" type="search" placeholder="Buscar comercio o monto..." class="field-input" aria-label="Buscar boletas">
+        </div>
+
+        <div id="gastos-list" class="space-y-3"></div>
+      </section>
+
+      <!-- =============================================================
+           SECCIÓN 3: INCIDENCIAS PRIVADAS (EXCLUSIVO MAMÁ + AES-GCM)
+           ============================================================= -->
+      <section id="sec-inc" role="tabpanel" aria-labelledby="tab-inc" class="hidden">
+        <!-- Panel de bóveda cifrada (se muestra si falta desbloquear o crear clave) -->
+        <div id="inc-vault-lock" class="surface-card p-5 mb-4">
+          <div class="flex items-start gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style="background: var(--danger-soft); color: var(--danger-color);">
+              <i data-lucide="key-round" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 id="inc-vault-title" class="text-base font-bold">Bóveda privada de Incidencias (AES-GCM)</h2>
+              <p id="inc-vault-desc" class="text-xs mt-1" style="color: var(--text-secondary);">Tus incidencias se cifran localmente antes de guardarse en GitHub. Solo tú puedes leerlas con tu clave privada.</p>
+            </div>
+          </div>
+          <form id="inc-vault-form" class="flex flex-col sm:flex-row gap-2.5">
+            <label for="inc-vault-key" class="visually-hidden">Clave privada de incidencias</label>
+            <input id="inc-vault-key" type="password" minlength="4" required placeholder="Ingresa tu clave privada (mín. 4 caracteres)" class="field-input flex-1">
+            <button type="submit" class="btn-base btn-primary">
+              <i data-lucide="unlock" class="w-4 h-4"></i>
+              <span id="inc-vault-btn-text">Desbloquear bóveda</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Contenido de incidencias tras desbloquear bóveda -->
+        <div id="inc-content" class="hidden">
+          <div class="no-print flex items-center justify-between gap-2 flex-wrap mb-3">
+            <button id="btn-new-inc" type="button" class="btn-base btn-primary">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Registrar incidencia</span>
+            </button>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button id="btn-lock-inc" type="button" class="btn-base btn-soft">
+                <i data-lucide="lock" class="w-4 h-4"></i>
+                <span>Bloquear bóveda</span>
+              </button>
+              <button id="btn-exp-inc" type="button" class="btn-base btn-success">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                <span>Exportar incidencias</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="no-print grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4">
+            <select id="filter-inc-type" class="field-input" aria-label="Filtrar por tipo de incidencia">
+              <option value="all">Todos los tipos</option>
+              <option value="Retraso">Retraso</option>
+              <option value="Inasistencia">Inasistencia</option>
+              <option value="Cambio de horario">Cambio de horario</option>
+              <option value="Salud / Cuidado">Salud / Cuidado</option>
+              <option value="Otro">Otro</option>
+            </select>
+            <input id="search-inc" type="search" placeholder="Buscar incidencia o nota..." class="field-input" aria-label="Buscar incidencias">
+          </div>
+
+          <div id="inc-list" class="space-y-3"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p>Análisis/Diseño de Andrés Aguiar | Santiago de Chile</p>
+    </footer>
+  </div>
+
+  <!-- ===================================================================
+       MODALES NATIVOS <dialog> (Sin role="dialog" ni aria-modal redundantes)
+       =================================================================== -->
+
+  <!-- Modal Actividad / Visita -->
+  <dialog id="dialog-event" class="app-dialog" aria-labelledby="dialog-event-title">
+    <form id="form-event" class="p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--border-color);">
+        <h1 id="dialog-event-title" class="text-base font-extrabold">Nueva actividad / visita</h1>
+        <button type="button" data-close-dialog="dialog-event" class="btn-base btn-soft btn-icon" aria-label="Cerrar ventana">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <input type="hidden" id="ev-id">
+      <div>
+        <label for="ev-title" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Título</label>
+        <input id="ev-title" type="text" required autofocus placeholder="Ej: Visita papá / Control pediatra" class="field-input">
+      </div>
+      <div>
+        <label for="ev-cat" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Categoría</label>
+        <select id="ev-cat" class="field-input">
+          <option value="visita">Visita Papá (Marvin)</option>
+          <option value="colegio">Colegio / Jardín</option>
+          <option value="medico">Médico / Salud</option>
+          <option value="taller">Deporte / Taller</option>
+          <option value="otro">Otro</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div>
+          <label for="ev-date" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Fecha inicio</label>
+          <input id="ev-date" type="date" required class="field-input tabular-nums">
+        </div>
+        <div>
+          <label for="ev-start" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Hora inicio</label>
+          <input id="ev-start" type="time" required value="10:00" class="field-input tabular-nums">
+        </div>
+        <div>
+          <label for="ev-end" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Hora término</label>
+          <input id="ev-end" type="time" required value="18:00" class="field-input tabular-nums">
+        </div>
+      </div>
+
+      <div id="ev-recurrence-wrap" class="space-y-3">
+        <div>
+          <label for="ev-freq" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Periodicidad</label>
+          <select id="ev-freq" class="field-input">
+            <option value="none">Evento único (no se repite)</option>
+            <option value="daily">Todos los días (Diaria)</option>
+            <option value="weekly">Todas las semanas (Semanal)</option>
+            <option value="biweekly">Cada 2 semanas (Quincenal)</option>
+            <option value="monthly">Todos los meses (Mensual)</option>
+          </select>
+        </div>
+
+        <div id="ev-weekly-days-box" class="hidden">
+          <span class="block text-xs font-bold mb-1.5" style="color: var(--text-secondary);">Días de la semana</span>
+          <div id="days-grid" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div id="ev-repeat-count-box" class="hidden">
+          <label for="ev-count" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Cantidad de repeticiones (2 a 52)</label>
+          <input id="ev-count" type="number" min="2" max="52" value="6" class="field-input tabular-nums">
+        </div>
+      </div>
+
+      <p id="ev-error" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" style="background: var(--danger-soft); color: var(--danger-color);" role="alert"></p>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" data-close-dialog="dialog-event" class="btn-base btn-soft">Cancelar</button>
+        <button type="submit" class="btn-base btn-primary">Guardar en calendario</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Boleta / Gasto -->
+  <dialog id="dialog-expense" class="app-dialog" aria-labelledby="dialog-expense-title">
+    <form id="form-expense" class="p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--border-color);">
+        <h1 id="dialog-expense-title" class="text-base font-extrabold">Registrar boleta / gasto</h1>
+        <button type="button" data-close-dialog="dialog-expense" class="btn-base btn-soft btn-icon" aria-label="Cerrar ventana">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <input type="hidden" id="gas-id">
+
+      <div>
+        <label for="gas-file" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Foto de la boleta / comprobante (opcional)</label>
+        <input id="gas-file" type="file" accept="image/*" capture="environment" class="field-input">
+        <div id="gas-preview-wrap" class="hidden mt-2 flex items-center gap-3">
+          <img id="gas-preview" alt="Vista previa de boleta" class="receipt-thumb">
+          <button id="btn-remove-gas-photo" type="button" class="btn-base btn-danger-soft text-xs">Quitar foto</button>
+        </div>
+      </div>
+
+      <div>
+        <label for="gas-who" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">¿Quién realizó el gasto?</label>
+        <select id="gas-who" class="field-input">
+          <option value="Mamá">Mamá</option>
+          <option value="Marvin">Marvin</option>
+        </select>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label for="gas-amount" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Monto (CLP $)</label>
+          <input id="gas-amount" type="number" min="1" step="1" required autofocus placeholder="Ej: 15990" class="field-input tabular-nums">
+        </div>
+        <div>
+          <label for="gas-date" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Fecha del gasto</label>
+          <input id="gas-date" type="date" required class="field-input tabular-nums">
+        </div>
+      </div>
+
+      <div>
+        <label for="gas-desc" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Comercio / Descripción</label>
+        <input id="gas-desc" type="text" required placeholder="Ej: Supermercado, Farmacia, Colación" class="field-input">
+      </div>
+
+      <div>
+        <label for="gas-cat" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Categoría</label>
+        <select id="gas-cat" class="field-input">
+          <option value="Alimentación">Alimentación</option>
+          <option value="Salud / Farmacia">Salud / Farmacia</option>
+          <option value="Ropa / Calzado">Ropa / Calzado</option>
+          <option value="Colegio / Útiles">Colegio / Útiles</option>
+          <option value="Recreación / Paseos">Recreación / Paseos</option>
+          <option value="Otro">Otro</option>
+        </select>
+      </div>
+
+      <p id="gas-error" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" style="background: var(--danger-soft); color: var(--danger-color);" role="alert"></p>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" data-close-dialog="dialog-expense" class="btn-base btn-soft">Cancelar</button>
+        <button type="submit" class="btn-base btn-primary">Guardar boleta</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Incidencia (Solo Mamá) -->
+  <dialog id="dialog-incident" class="app-dialog" aria-labelledby="dialog-incident-title">
+    <form id="form-incident" class="p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--border-color);">
+        <h1 id="dialog-incident-title" class="text-base font-extrabold">Nueva incidencia privada</h1>
+        <button type="button" data-close-dialog="dialog-incident" class="btn-base btn-soft btn-icon" aria-label="Cerrar ventana">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <input type="hidden" id="inc-id">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label for="inc-date" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Fecha</label>
+          <input id="inc-date" type="date" required class="field-input tabular-nums">
+        </div>
+        <div>
+          <label for="inc-type" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Tipo</label>
+          <select id="inc-type" class="field-input">
+            <option value="Retraso">Retraso</option>
+            <option value="Inasistencia">Inasistencia</option>
+            <option value="Cambio de horario">Cambio de horario</option>
+            <option value="Salud / Cuidado">Salud / Cuidado</option>
+            <option value="Otro">Otro</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label for="inc-title" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Resumen de la incidencia</label>
+        <input id="inc-title" type="text" required autofocus placeholder="Resumen breve de lo ocurrido" class="field-input">
+      </div>
+      <div>
+        <label for="inc-notes" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Notas detalladas</label>
+        <textarea id="inc-notes" rows="4" placeholder="Detalles, acuerdos o antecedentes..." class="field-input"></textarea>
+      </div>
+      <p id="inc-error" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" style="background: var(--danger-soft); color: var(--danger-color);" role="alert"></p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" data-close-dialog="dialog-incident" class="btn-base btn-soft">Cancelar</button>
+        <button type="submit" class="btn-base btn-primary">Guardar incidencia</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Lightbox Boleta (closedby="any" + fallback JS) -->
+  <dialog id="dialog-lightbox" class="app-dialog dialog-lightbox" closedby="any" aria-labelledby="lightbox-title">
+    <div class="p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h1 id="lightbox-title" class="text-sm font-bold truncate">Comprobante de boleta</h1>
+        <div class="flex items-center gap-2">
+          <a id="lightbox-download" download="boleta-chris.jpg" class="btn-base btn-soft text-xs">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Descargar</span>
+          </a>
+          <button type="button" data-close-dialog="dialog-lightbox" class="btn-base btn-soft btn-icon" aria-label="Cerrar visor" autofocus>
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div class="flex justify-center bg-black/5 dark:bg-black/30 rounded-xl p-2">
+        <img id="lightbox-img" alt="Foto ampliada de la boleta" class="max-h-[72dvh] w-auto object-contain rounded-lg">
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal Confirmación Destructiva (autofocus en acción segura Cancelar) -->
+  <dialog id="dialog-confirm" class="app-dialog" aria-labelledby="confirm-title">
+    <form method="dialog" class="p-5 space-y-4">
+      <h1 id="confirm-title" class="text-base font-extrabold">Confirmar acción</h1>
+      <p id="confirm-message" class="text-sm" style="color: var(--text-secondary);">¿Deseas continuar?</p>
+      <div class="flex justify-end gap-2">
+        <button type="submit" value="cancel" autofocus class="btn-base btn-soft">Cancelar</button>
+        <button id="confirm-accept-btn" type="submit" value="confirm" class="btn-base btn-danger-soft font-bold">Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Configuración, GitHub Sync y Gestión de PIN -->
+  <dialog id="dialog-settings" class="app-dialog" aria-labelledby="settings-title">
+    <div class="p-5 space-y-5">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--border-color);">
+        <h1 id="settings-title" class="text-base font-extrabold">Configuración y Sincronización GitHub</h1>
+        <button type="button" data-close-dialog="dialog-settings" class="btn-base btn-soft btn-icon" aria-label="Cerrar configuración">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="form-gh-config" class="space-y-3">
+        <h2 class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Repositorio privado de datos en GitHub</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="gh-owner" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Usuario / Organización</label>
+            <input id="gh-owner" type="text" required value="AndresAguiarMarmol" class="field-input">
+          </div>
+          <div>
+            <label for="gh-repo" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Repositorio privado</label>
+            <input id="gh-repo" type="text" required value="seguimiento-chris-datos" class="field-input">
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label for="gh-branch" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Rama</label>
+            <input id="gh-branch" type="text" required value="main" class="field-input">
+          </div>
+          <div class="sm:col-span-2">
+            <label for="gh-token" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Fine-Grained Token (PAT solo en este dispositivo)</label>
+            <input id="gh-token" type="password" placeholder="github_pat_..." autocomplete="off" class="field-input">
+          </div>
+        </div>
+        <p class="text-xs" style="color: var(--text-secondary);">El token se guarda únicamente en este navegador y jamás se incluye en el código fuente.</p>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="submit" class="btn-base btn-primary">Guardar y sincronizar</button>
+          <button id="btn-gh-disconnect" type="button" class="btn-base btn-soft">Desconectar token</button>
+        </div>
+      </form>
+
+      <div id="settings-backup-section" class="pt-4 border-t space-y-2.5" style="border-color: var(--border-color);">
+        <h2 class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Respaldo local JSON</h2>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="btn-export-backup" type="button" class="btn-base btn-soft">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Descargar respaldo JSON</span>
+          </button>
+          <label class="btn-base btn-soft cursor-pointer">
+            <i data-lucide="upload" class="w-4 h-4"></i>
+            <span>Importar JSON</span>
+            <input id="input-import-backup" type="file" accept="application/json" class="hidden">
+          </label>
+        </div>
+      </div>
+
+      <!-- Gestión de PINs (visible solo para Mamá autenticada) -->
+      <div id="settings-pins-section" class="hidden pt-4 border-t space-y-2.5" style="border-color: var(--border-color);">
+        <h2 class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Seguridad de perfiles (Solo Mamá)</h2>
+        <p class="text-xs" style="color: var(--text-secondary);">Si Marvin o tú olvidan su PIN, puedes restablecerlo aquí para que se configure uno nuevo en el próximo ingreso.</p>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="btn-reset-pin-mama" type="button" class="btn-base btn-soft text-xs">Restablecer PIN Mamá</button>
+          <button id="btn-reset-pin-papa" type="button" class="btn-base btn-soft text-xs">Restablecer PIN Marvin</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Módulos de lógica pura + controlador de interfaz (sin compilación) -->
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/events.js"></script>
+  <script src="assets/js/expenses.js"></script>
+  <script src="assets/js/incidents.js"></script>
+  <script src="assets/js/export.js"></script>
+  <script src="assets/js/storage.js"></script>
+  <script src="assets/js/main.js"></script>
+</body>
+</html>
