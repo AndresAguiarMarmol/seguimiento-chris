@@ -94,6 +94,36 @@
     return Array.from(map.values());
   }
 
+  function reconcileAfterSync(currentLocal, syncedItems, deletedIds = []) {
+    const deletedSet = new Set((deletedIds || []).map(String));
+    const syncedMap = new Map();
+    for (const item of syncedItems || []) {
+      if (!item || item.id === undefined || item.id === null) continue;
+      syncedMap.set(String(item.id), item);
+    }
+
+    let hasNewerLocalChanges = deletedSet.size > 0;
+    for (const localItem of currentLocal || []) {
+      if (!localItem || localItem.id === undefined || localItem.id === null) continue;
+      const key = String(localItem.id);
+      if (deletedSet.has(key)) continue;
+      const syncedItem = syncedMap.get(key);
+      if (!syncedItem) {
+        hasNewerLocalChanges = true;
+        break;
+      }
+      const localTs = Date.parse(localItem.updatedAt || '') || 0;
+      const syncedTs = Date.parse(syncedItem.updatedAt || '') || 0;
+      if (localTs > syncedTs) {
+        hasNewerLocalChanges = true;
+        break;
+      }
+    }
+
+    const items = mergeByIdAndTimestamp(syncedItems, currentLocal, deletedIds);
+    return { items, hasNewerLocalChanges };
+  }
+
   function buildContentsUrl(config, path) {
     const owner = encodeURIComponent(String(config.owner).trim());
     const repo = encodeURIComponent(String(config.repo).trim());
@@ -289,6 +319,7 @@
     encodeBase64Utf8,
     decodeBase64Utf8,
     mergeByIdAndTimestamp,
+    reconcileAfterSync,
     readGitHubJsonFile,
     writeGitHubJsonFile,
     syncCollectionWithRetry,

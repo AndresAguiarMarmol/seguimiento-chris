@@ -38,10 +38,17 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
 - **Moneda y localización (Opción 5):** Pesos chilenos (`CLP`, formato `es-CL`), fechas siempre calculadas en hora local (sin bugs UTC), interfaz 100% en español.
 - **Estándar visual y cero compilación:** HTML5 semántico, Tailwind CSS CDN, CSS personalizado con variables `:root`, modo Claro/Oscuro, `<dialog>` nativos, firma obligatoria en `<footer>` (`Análisis/Diseño de Andrés Aguiar | Santiago de Chile`), sanitización anti-XSS y protección anti CSV-Injection.
 - **Metodología SDD estricta:** Constitución → Spec EARS → Clarificación → Plan → Tareas → TDD Red-Green con `node --test` → Validación integral.
+- **Preservación de foco y sincronización en `blur` (Spec 002, Opción 1-B):** Mientras el usuario escribe en campos de detalle (`foodDetail`, `napDetail`, `notes`), los cambios se respaldan solo localmente en `localStorage`; la sincronización a GitHub se dispara únicamente al salir del campo (`blur`) o al ocultar la pestaña (`visibilitychange`), mediante cola serializada (`syncQueues`) y reconciliación `Storage.reconcileAfterSync` para no perder texto nuevo en vuelo. Si no hubo fusión remota (`!res.merged`), no se re-renderiza el DOM; cuando sí ocurre re-renderizado (`pullFromGitHub` o `res.merged`), `renderPreservingFocus` restaura foco y selección exacta mediante `data-focus-key`.
 
 ---
 
 ## 3. Historial de cambios
+
+### 2026-12-18 — Preservación de foco y sincronización en `blur` sin reproceso (Spec 002)
+- Creada `specs/002-preservacion-foco-sync/{spec,plan,tasks}.md` con requisitos EARS `RF-29` a `RF-33`.
+- Añadida función pura `reconcileAfterSync` en `assets/js/storage.js` con cobertura TDD para proteger modificaciones locales hechas durante un `PUT` en vuelo.
+- Refactorizado `assets/js/main.js` para sincronizar detalles únicamente en `blur` (y `visibilitychange`), serializar envíos con `syncQueues`, omitir `renderAll()` cuando no hay fusión remota y preservar foco/cursor con `renderPreservingFocus` + `data-focus-key`.
+- Actualizado `AGENTS.md` con verificación de escritura fluida y suite ampliada a `32/32` pruebas en verde.
 
 ### 2026-12-18 — Corrección de nombre de perfil a "Mamá (Mariam)"
 - Corregido `displayName` en `assets/js/auth.js` y `specs/001-seguimiento-chris/plan.md` de `Mamá (Mariams)` a `Mamá (Mariam)` (y validado en `tests/auth.test.js`).

@@ -34,7 +34,11 @@
   let vaultPassphrase = ''; // Solo en memoria mientras Mamá desbloquea Incidencias
   let unlockedIncidents = null; // Array descifrado solo en memoria para Mamá
   let syncInFlight = false;
-  let detailDebounceTimer = null;
+  let detailHasUnsyncedChanges = false;
+  const syncQueues = {
+    events: { inFlight: false, queued: false },
+    expenses: { inFlight: false, queued: false }
+  };
 
   const shas = {
     events: null,
@@ -526,9 +530,11 @@
         inp.type = 'text';
         inp.className = 'field-input text-sm';
         inp.placeholder = df.placeholder;
+        inp.setAttribute('data-focus-key', `ev:${ev.id}:${df.field}`);
         inp.setAttribute('aria-label', `${df.label} para ${ev.title}`);
         inp.value = ev[df.field] || '';
         inp.addEventListener('input', (e) => handleDetailInput(ev.id, df.field, e.target.value, savedTag));
+        inp.addEventListener('blur', handleDetailBlur);
         detailsBox.appendChild(inp);
       });
 
@@ -561,11 +567,59 @@
     if (savedTagEl) {
       savedTagEl.textContent = `✓ Guardado (${appData.events[idx].updatedBy})`;
     }
+    detailHasUnsyncedChanges = true;
     saveCache(true);
-    clearTimeout(detailDebounceTimer);
-    detailDebounceTimer = setTimeout(() => {
-      syncCollectionQuiet('events');
-    }, 900);
+  }
+
+  function handleDetailBlur() {
+    if (!detailHasUnsyncedChanges) return;
+    detailHasUnsyncedChanges = false;
+    syncCollectionQuiet('events');
+  }
+
+  function renderPreservingFocus(renderFn) {
+    const active = document.activeElement;
+    let snapshot = null;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+      const focusKey = active.getAttribute('data-focus-key');
+      const id = active.id;
+      if (focusKey || id) {
+        snapshot = {
+          focusKey,
+          id,
+          value: active.value,
+          start: typeof active.selectionStart === 'number' ? active.selectionStart : null,
+          end: typeof active.selectionEnd === 'number' ? active.selectionEnd : null,
+          direction: active.selectionDirection || 'none'
+        };
+      }
+    }
+
+    renderFn();
+
+    if (!snapshot) return;
+    let target = null;
+    if (snapshot.focusKey) {
+      target = document.querySelector(`[data-focus-key="${CSS.escape(snapshot.focusKey)}"]`);
+    } else if (snapshot.id) {
+      target = document.getElementById(snapshot.id);
+    }
+    if (!target) return;
+
+    if (detailHasUnsyncedChanges && snapshot.focusKey && snapshot.focusKey.startsWith('ev:')) {
+      target.value = snapshot.value;
+    }
+    try {
+      target.focus({ preventScroll: true });
+      if (snapshot.start !== null && snapshot.end !== null && typeof target.setSelectionRange === 'function') {
+        const maxLen = target.value.length;
+        target.setSelectionRange(
+          Math.min(snapshot.start, maxLen),
+          Math.min(snapshot.end, maxLen),
+          snapshot.direction
+        );
+      }
+    } catch (_e) {}
   }
 
   function buildDaysGrid() {
@@ -1284,7 +1338,7 @@
 
       appData.pendingSync = false;
       saveCache(false);
-      renderAll();
+      renderPreservingFocus(renderAll);
       if (!silent) showToast('Datos sincronizados desde GitHub.', 'success');
     } catch (err) {
       appData.pendingSync = true;
@@ -1298,41 +1352,79 @@
 
   async function syncCollectionQuiet(kind) {
     if (!Storage.isGitHubConfigReady(ghConfig)) return;
+    const queue = syncQueues[kind];
+    if (!queue) return;
+    if (queue.inFlight) {
+      queue.queued = true;
+      return;
+    }
+
+    queue.inFlight = true;
+    queue.queued = false;
     updateSyncBadge('syncing');
+
     try {
+      let mergedRemote = false;
+      let hasNewerLocal = false;
+
       if (kind === 'events') {
+        const deletedSnapshot = [...appData.deletedEventIds];
         const res = await Storage.syncCollectionWithRetry({
           config: ghConfig,
           path: 'data/events.json',
           localItems: appData.events,
-          deletedIds: appData.deletedEventIds,
+          deletedIds: deletedSnapshot,
           expectedSha: shas.events,
           message: `Actualización calendario (${getActorLabel()})`
         });
-        appData.events = Events.sortEvents(res.items);
+        const deletedSet = new Set(deletedSnapshot.map(String));
+        appData.deletedEventIds = appData.deletedEventIds.filter((id) => !deletedSet.has(String(id)));
+        const reconciled = Storage.reconcileAfterSync(appData.events, res.items, appData.deletedEventIds);
+        appData.events = Events.sortEvents(reconciled.items);
         shas.events = res.sha;
-        appData.deletedEventIds = [];
+        mergedRemote = Boolean(res.merged);
+        hasNewerLocal = reconciled.hasNewerLocalChanges;
       } else if (kind === 'expenses') {
+        const deletedSnapshot = [...appData.deletedExpenseIds];
         const res = await Storage.syncCollectionWithRetry({
           config: ghConfig,
           path: 'data/expenses.json',
           localItems: appData.expenses,
-          deletedIds: appData.deletedExpenseIds,
+          deletedIds: deletedSnapshot,
           expectedSha: shas.expenses,
           message: `Actualización boletas (${getActorLabel()})`
         });
-        appData.expenses = res.items;
+        const deletedSet = new Set(deletedSnapshot.map(String));
+        appData.deletedExpenseIds = appData.deletedExpenseIds.filter((id) => !deletedSet.has(String(id)));
+        const reconciled = Storage.reconcileAfterSync(appData.expenses, res.items, appData.deletedExpenseIds);
+        appData.expenses = reconciled.items;
         shas.expenses = res.sha;
-        appData.deletedExpenseIds = [];
+        mergedRemote = Boolean(res.merged);
+        hasNewerLocal = reconciled.hasNewerLocalChanges;
       }
-      appData.pendingSync = false;
-      saveCache(false);
-      renderAll();
+
+      if (hasNewerLocal) {
+        queue.queued = true;
+        saveCache(true);
+      } else {
+        appData.pendingSync = false;
+        saveCache(false);
+      }
+
+      // Solo re-renderizar si hubo fusión remota real; evita destruir el DOM y perder el foco al escribir
+      if (mergedRemote) {
+        renderPreservingFocus(renderAll);
+      }
     } catch (_err) {
       appData.pendingSync = true;
       saveCache(true);
     } finally {
+      queue.inFlight = false;
       updateSyncBadge();
+      if (queue.queued) {
+        queue.queued = false;
+        syncCollectionQuiet(kind);
+      }
     }
   }
 
@@ -1646,6 +1738,14 @@
     document.getElementById('btn-reset-pin-papa').addEventListener('click', () =>
       handleResetPin('mcardenasing@gmail.com', 'Marvin')
     );
+
+    // Respaldo de seguridad al cambiar de app o bloquear pantalla en celular
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && detailHasUnsyncedChanges) {
+        detailHasUnsyncedChanges = false;
+        syncCollectionQuiet('events');
+      }
+    });
   }
 
   function init() {

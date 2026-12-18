@@ -119,3 +119,23 @@ test('RF-24: entrega diagnósticos claros ante HTTP 401, 403, 404 y 200 en testG
   }));
   assert.equal(res200.ok, true);
 });
+
+test('RF-32: reconcileAfterSync preserva ediciones locales escritas durante un PUT en vuelo', () => {
+  const syncedSnapshot = [
+    { id: 1, foodDetail: 'Arroz', updatedAt: '2026-12-18T12:00:00.000Z' },
+    { id: 2, foodDetail: 'Remoto nuevo', updatedAt: '2026-12-18T12:01:00.000Z' }
+  ];
+  const currentLocalWhileInFlight = [
+    { id: 1, foodDetail: 'Arroz con pollo y ensalada', updatedAt: '2026-12-18T12:00:05.000Z' },
+    { id: 3, foodDetail: 'Creado mientras viajaba PUT', updatedAt: '2026-12-18T12:00:06.000Z' }
+  ];
+
+  const reconciled = storage.reconcileAfterSync(currentLocalWhileInFlight, syncedSnapshot, []);
+  assert.equal(reconciled.hasNewerLocalChanges, true);
+  assert.equal(reconciled.items.find((x) => x.id === 1).foodDetail, 'Arroz con pollo y ensalada');
+  assert.equal(reconciled.items.find((x) => x.id === 2).foodDetail, 'Remoto nuevo');
+  assert.equal(reconciled.items.find((x) => x.id === 3).foodDetail, 'Creado mientras viajaba PUT');
+
+  const noNewer = storage.reconcileAfterSync(syncedSnapshot, syncedSnapshot, []);
+  assert.equal(noNewer.hasNewerLocalChanges, false);
+});

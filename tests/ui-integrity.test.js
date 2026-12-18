@@ -51,3 +51,12 @@ test('Modales <dialog> nativos, overscroll-behavior, tema y @media print (RF-27,
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(html, /<meta name="color-scheme" content="light dark">/);
 });
+
+test('Spec 002 (RF-29 a RF-33): preservación de foco, sync en blur, cola serializada y reconciliación en main.js', () => {
+  assert.match(mainJs, /data-focus-key/);
+  assert.match(mainJs, /function\s+renderPreservingFocus\s*\(/);
+  assert.match(mainJs, /addEventListener\(['"]blur['"]/);
+  assert.match(mainJs, /Storage\.reconcileAfterSync\s*\(/);
+  assert.match(mainJs, /syncQueues/);
+  assert.equal(/detailDebounceTimer/.test(mainJs), false, 'No debe existir debounce que dispare sync mientras el usuario escribe');
+});
