@@ -11,7 +11,7 @@
     'mariamaguiar23@gmail.com': Object.freeze({
       email: 'mariamaguiar23@gmail.com',
       role: 'mama',
-      displayName: 'Mamá (Mariams)',
+      displayName: 'Mamá (Mariam)',
       shortLabel: 'Mamá',
       canSwitchView: true
     }),

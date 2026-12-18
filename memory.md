@@ -43,6 +43,10 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
 
 ## 3. Historial de cambios
 
+### 2026-12-18 — Corrección de nombre de perfil a "Mamá (Mariam)"
+- Corregido `displayName` en `assets/js/auth.js` y `specs/001-seguimiento-chris/plan.md` de `Mamá (Mariams)` a `Mamá (Mariam)` (y validado en `tests/auth.test.js`).
+- Publicado en `main` para actualización automática de GitHub Pages.
+
 ### 2026-12-17 — Saneamiento de PAT GitHub y diagnóstico interactivo de conexión
 - Añadidos `sanitizeToken`, `detectTokenFormat` y `testGitHubConnection` en `assets/js/storage.js` para limpiar espacios/comillas/prefijos `Bearer` en tokens pegados, evitar envío innecesario de `Content-Type` en `GET`, y diferenciar errores HTTP 401 (`Bad credentials`), 403 (falta `Contents: Read and write`) y 404 (repo fuera del alcance del token).
 - Añadido botón mostrar/ocultar token, `autocomplete="new-password"` (evita sobrescritura por autocompletado de contraseña/PIN del navegador), indicador en vivo de formato (`github_pat_` / `ghp_`) y validación previa al cerrar el modal de Configuración.

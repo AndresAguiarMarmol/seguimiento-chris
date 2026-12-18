@@ -25,7 +25,7 @@ Todos los módulos en `assets/js/*.js` (excepto `main.js`) usan patrón dual UMD
 ### `assets/js/auth.js` (`ChrisAuth`)
 ```javascript
 const ALLOWED_EMAILS = {
-  'mariamaguiar23@gmail.com': { role: 'mama', displayName: 'Mamá (Mariams)', canSwitchView: true },
+  'mariamaguiar23@gmail.com': { role: 'mama', displayName: 'Mamá (Mariam)', canSwitchView: true },
   'mcardenasing@gmail.com': { role: 'papa', displayName: 'Papá (Marvin)', canSwitchView: false }
 };
 function normalizeEmail(email) -> string

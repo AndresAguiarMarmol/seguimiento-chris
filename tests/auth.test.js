@@ -8,6 +8,7 @@ test('RF-1: normaliza correos y autoriza únicamente a Mamá y Marvin', () => {
   const mama = auth.getAuthorizedUser('  MARIAMAGUIAR23@gmail.com ');
   assert.ok(mama);
   assert.equal(mama.role, 'mama');
+  assert.equal(mama.displayName, 'Mamá (Mariam)');
   assert.equal(mama.canSwitchView, true);
 
   const papa = auth.getAuthorizedUser('mcardenasing@gmail.com');
