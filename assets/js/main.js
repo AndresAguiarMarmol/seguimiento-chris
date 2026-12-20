@@ -2,6 +2,7 @@
   'use strict';
 
   const Auth = window.ChrisAuth;
+  const Categories = window.ChrisCategories;
   const Events = window.ChrisEvents;
   const Expenses = window.ChrisExpenses;
   const Incidents = window.ChrisIncidents;
@@ -35,6 +36,7 @@
   let unlockedIncidents = null; // Array descifrado solo en memoria para Mamá
   let syncInFlight = false;
   let detailHasUnsyncedChanges = false;
+  let activeCategoryCrudKind = 'events'; // 'events' | 'expenses'
   const syncQueues = {
     events: { inFlight: false, queued: false },
     expenses: { inFlight: false, queued: false }
@@ -44,7 +46,8 @@
     events: null,
     expenses: null,
     incidents: null,
-    config: null
+    config: null,
+    categories: null
   };
 
   let pinsStore = Storage.safeReadLocal(KEYS.PINS, {});
@@ -57,6 +60,7 @@
       return {
         events: cached.events,
         expenses: cached.expenses,
+        categories: Categories.normalizeCategoriesData(cached.categories),
         incidentsEncrypted: cached.incidentsEncrypted || null,
         deletedEventIds: Array.isArray(cached.deletedEventIds) ? cached.deletedEventIds : [],
         deletedExpenseIds: Array.isArray(cached.deletedExpenseIds) ? cached.deletedExpenseIds : [],
@@ -83,6 +87,7 @@
         }
       ],
       expenses: [],
+      categories: Categories.normalizeCategoriesData(null),
       incidentsEncrypted: null,
       deletedEventIds: [],
       deletedExpenseIds: [],
@@ -357,6 +362,10 @@
     document.getElementById('btn-exp-cal').classList.toggle('hidden', !perms.canExportCalendar);
     document.getElementById('tab-inc').classList.toggle('hidden', !perms.canAccessIncidents);
     document.getElementById('settings-pins-section').classList.toggle('hidden', !perms.canResetPins);
+    document.getElementById('btn-manage-ev-cats').classList.toggle('hidden', !perms.canManageCategories);
+    document.getElementById('ev-cat-hint').classList.toggle('hidden', !perms.canManageCategories);
+    document.getElementById('btn-manage-gas-cats').classList.toggle('hidden', !perms.canManageCategories);
+    document.getElementById('gas-cat-hint').classList.toggle('hidden', !perms.canManageCategories);
 
     if (!perms.canAccessIncidents && activeTab === 'inc') {
       showTab('cal');
@@ -397,13 +406,316 @@
   }
 
   // =========================================================================
+  // POBLADO DINÁMICO Y CRUD DE CATEGORÍAS (Solo Mamá · Calendario y Gastos)
+  // =========================================================================
+  function populateSelectOptions(selectEl, items, { includeAll = false, allLabel = 'Todas las categorías', valueKey = 'id', labelKey = 'label', preferredValue = null } = {}) {
+    if (!selectEl) return;
+    const current = preferredValue !== null ? preferredValue : selectEl.value;
+    selectEl.textContent = '';
+
+    if (includeAll) {
+      const allOpt = document.createElement('option');
+      allOpt.value = 'all';
+      allOpt.textContent = allLabel;
+      selectEl.appendChild(allOpt);
+    }
+
+    (items || []).forEach((item) => {
+      const opt = document.createElement('option');
+      opt.value = item[valueKey];
+      opt.textContent = item[labelKey];
+      selectEl.appendChild(opt);
+    });
+
+    const values = Array.from(selectEl.options).map((o) => o.value);
+    if (values.includes(current)) {
+      selectEl.value = current;
+    } else if (includeAll) {
+      selectEl.value = 'all';
+    } else if (values.length) {
+      selectEl.value = values[0];
+    }
+  }
+
+  function populateAllCategorySelects(preferred = {}) {
+    const cats = Categories.normalizeCategoriesData(appData.categories);
+    appData.categories = cats;
+
+    populateSelectOptions(document.getElementById('filter-cat'), cats.events, {
+      includeAll: true,
+      allLabel: 'Todas las categorías',
+      valueKey: 'id',
+      labelKey: 'label'
+    });
+    populateSelectOptions(document.getElementById('ev-cat'), cats.events, {
+      includeAll: false,
+      valueKey: 'id',
+      labelKey: 'label',
+      preferredValue: preferred.evCat ?? null
+    });
+    populateSelectOptions(document.getElementById('filter-gas-cat'), cats.expenses, {
+      includeAll: true,
+      allLabel: 'Todas las categorías',
+      valueKey: 'label',
+      labelKey: 'label'
+    });
+    populateSelectOptions(document.getElementById('gas-cat'), cats.expenses, {
+      includeAll: false,
+      valueKey: 'label',
+      labelKey: 'label',
+      preferredValue: preferred.gasCat ?? null
+    });
+  }
+
+  function resetCategoryForm() {
+    document.getElementById('cat-edit-id').value = '';
+    document.getElementById('cat-name-input').value = '';
+    document.getElementById('cat-color-select').value = 'blue';
+    document.getElementById('cat-form-heading').textContent = 'Nueva categoría';
+    document.getElementById('btn-cat-submit-text').textContent = 'Agregar categoría';
+    document.getElementById('btn-cat-cancel-edit').classList.add('hidden');
+    const errEl = document.getElementById('cat-error');
+    errEl.classList.add('hidden');
+    errEl.textContent = '';
+  }
+
+  function openCategoriesCrudModal(kind) {
+    const perms = Auth.getPermissions(session);
+    if (!perms.canManageCategories) return;
+
+    activeCategoryCrudKind = kind === 'expenses' ? 'expenses' : 'events';
+    const isEvents = activeCategoryCrudKind === 'events';
+    document.getElementById('dialog-categories-title').textContent = isEvents
+      ? 'Categorías de Calendario'
+      : 'Categorías de Boletas y Gastos';
+    document.getElementById('dialog-categories-subtitle').textContent = isEvents
+      ? 'Crea, edita o elimina categorías para actividades y visitas de Chris.'
+      : 'Crea, edita o elimina categorías para clasificar las boletas en CLP.';
+
+    document.getElementById('cat-color-wrap').classList.toggle('hidden', !isEvents);
+    document.getElementById('cat-name-col').className = isEvents ? 'sm:col-span-2' : 'sm:col-span-3';
+    resetCategoryForm();
+    renderCategoriesCrudList();
+    document.getElementById('dialog-categories').showModal();
+    document.getElementById('cat-name-input').focus();
+  }
+
+  function renderCategoriesCrudList() {
+    const listEl = document.getElementById('categories-crud-list');
+    listEl.textContent = '';
+    const isEvents = activeCategoryCrudKind === 'events';
+    const cats = isEvents ? appData.categories.events : appData.categories.expenses;
+    const records = isEvents ? appData.events : appData.expenses;
+    const unitSingular = isEvents ? 'actividad' : 'boleta';
+    const unitPlural = isEvents ? 'actividades' : 'boletas';
+
+    cats.forEach((cat) => {
+      const usage = Categories.countCategoryUsage(activeCategoryCrudKind, cat, records);
+      const row = document.createElement('div');
+      row.className = 'surface-card px-3 py-2.5 flex items-center justify-between gap-2';
+
+      const left = document.createElement('div');
+      left.className = 'flex items-center gap-2 min-w-0 flex-1 flex-wrap';
+
+      if (isEvents) {
+        const pill = document.createElement('span');
+        pill.className = `cat-badge cat-color-${cat.color || 'slate'}`;
+        pill.textContent = cat.label;
+        left.appendChild(pill);
+      } else {
+        const nameEl = document.createElement('strong');
+        nameEl.className = 'text-sm font-bold truncate';
+        nameEl.textContent = cat.label;
+        left.appendChild(nameEl);
+      }
+
+      const usageTag = document.createElement('span');
+      usageTag.className = 'text-xs tabular-nums';
+      usageTag.style.color = 'var(--text-secondary)';
+      usageTag.textContent = `${usage} ${usage === 1 ? unitSingular : unitPlural}`;
+      left.appendChild(usageTag);
+
+      if (cat.protected) {
+        const lockTag = document.createElement('span');
+        lockTag.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full';
+        lockTag.style.background = 'var(--bg-subtle)';
+        lockTag.style.color = 'var(--text-secondary)';
+        lockTag.textContent = 'Respaldo';
+        left.appendChild(lockTag);
+      }
+
+      row.appendChild(left);
+
+      const actions = document.createElement('div');
+      actions.className = 'flex items-center gap-1 flex-shrink-0';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn-base btn-soft btn-icon';
+      editBtn.setAttribute('aria-label', `Editar categoría ${cat.label}`);
+      editBtn.title = 'Editar categoría';
+      const editIcon = document.createElement('i');
+      editIcon.setAttribute('data-lucide', 'pencil');
+      editIcon.className = 'w-4 h-4';
+      editBtn.appendChild(editIcon);
+      editBtn.addEventListener('click', () => {
+        document.getElementById('cat-edit-id').value = cat.id;
+        document.getElementById('cat-name-input').value = cat.label;
+        if (isEvents) {
+          document.getElementById('cat-color-select').value = cat.color || 'slate';
+        }
+        document.getElementById('cat-form-heading').textContent = `Editando "${cat.label}"`;
+        document.getElementById('btn-cat-submit-text').textContent = 'Guardar cambios';
+        document.getElementById('btn-cat-cancel-edit').classList.remove('hidden');
+        document.getElementById('cat-error').classList.add('hidden');
+        document.getElementById('cat-name-input').focus();
+      });
+      actions.appendChild(editBtn);
+
+      if (!cat.protected) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-base btn-danger-soft btn-icon';
+        delBtn.setAttribute('aria-label', `Eliminar categoría ${cat.label}`);
+        delBtn.title = 'Eliminar categoría';
+        const delIcon = document.createElement('i');
+        delIcon.setAttribute('data-lucide', 'trash-2');
+        delIcon.className = 'w-4 h-4';
+        delBtn.appendChild(delIcon);
+        delBtn.addEventListener('click', () => handleDeleteCategory(cat, usage));
+        actions.appendChild(delBtn);
+      }
+
+      row.appendChild(actions);
+      listEl.appendChild(row);
+    });
+
+    refreshIcons();
+  }
+
+  function handleSaveCategory(e) {
+    e.preventDefault();
+    const perms = Auth.getPermissions(session);
+    if (!perms.canManageCategories) return;
+
+    const errEl = document.getElementById('cat-error');
+    errEl.classList.add('hidden');
+    const editId = document.getElementById('cat-edit-id').value.trim();
+    const label = document.getElementById('cat-name-input').value;
+    const color = document.getElementById('cat-color-select').value;
+    const isEvents = activeCategoryCrudKind === 'events';
+
+    try {
+      let preferred = {};
+      let expensesChanged = false;
+
+      if (isEvents) {
+        if (editId) {
+          const res = Categories.updateEventCategory(appData.categories.events, editId, { label, color });
+          appData.categories.events = res.list;
+          preferred.evCat = res.updated.id;
+          showToast(`Categoría "${res.updated.label}" actualizada.`, 'success');
+        } else {
+          const res = Categories.createEventCategory(appData.categories.events, { label, color });
+          appData.categories.events = res.list;
+          preferred.evCat = res.created.id;
+          showToast(`Categoría "${res.created.label}" creada.`, 'success');
+        }
+      } else {
+        if (editId) {
+          const res = Categories.updateExpenseCategory(
+            appData.categories.expenses,
+            editId,
+            { label },
+            appData.expenses
+          );
+          appData.categories.expenses = res.list;
+          appData.expenses = res.expenses;
+          expensesChanged = res.updatedCount > 0;
+          preferred.gasCat = res.updated.label;
+          showToast(`Categoría "${res.updated.label}" actualizada.`, 'success');
+        } else {
+          const res = Categories.createExpenseCategory(appData.categories.expenses, { label });
+          appData.categories.expenses = res.list;
+          preferred.gasCat = res.created.label;
+          showToast(`Categoría "${res.created.label}" creada.`, 'success');
+        }
+      }
+
+      saveCache(true);
+      populateAllCategorySelects(preferred);
+      resetCategoryForm();
+      renderCategoriesCrudList();
+      renderAll();
+      syncCategoriesToGitHub().catch(() => {});
+      if (expensesChanged) {
+        syncCollectionQuiet('expenses');
+      }
+    } catch (err) {
+      errEl.textContent = err.message || 'No fue posible guardar la categoría.';
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  async function handleDeleteCategory(cat, usage) {
+    const perms = Auth.getPermissions(session);
+    if (!perms.canManageCategories) return;
+
+    const isEvents = activeCategoryCrudKind === 'events';
+    const unit = usage === 1 ? (isEvents ? 'actividad' : 'boleta') : (isEvents ? 'actividades' : 'boletas');
+    const detailMsg = usage > 0
+      ? `Hay ${usage} ${unit} usando "${cat.label}". Se reasignarán automáticamente a "Otro" sin perder ningún dato.`
+      : `¿Eliminar la categoría "${cat.label}"?`;
+
+    const confirmed = await askConfirm('Eliminar categoría', detailMsg, 'Eliminar');
+    if (!confirmed) return;
+
+    try {
+      let reassigned = 0;
+      if (isEvents) {
+        const res = Categories.deleteEventCategory(appData.categories.events, cat.id, appData.events);
+        appData.categories.events = res.list;
+        appData.events = res.events;
+        reassigned = res.reassignedCount;
+        populateAllCategorySelects({ evCat: document.getElementById('ev-cat').value === cat.id ? 'otro' : null });
+      } else {
+        const res = Categories.deleteExpenseCategory(appData.categories.expenses, cat.id, appData.expenses);
+        appData.categories.expenses = res.list;
+        appData.expenses = res.expenses;
+        reassigned = res.reassignedCount;
+        populateAllCategorySelects({ gasCat: document.getElementById('gas-cat').value === cat.label ? 'Otro' : null });
+      }
+
+      saveCache(true);
+      resetCategoryForm();
+      renderCategoriesCrudList();
+      renderAll();
+      showToast(
+        reassigned > 0
+          ? `Categoría "${cat.label}" eliminada (${reassigned} reasignado/s a "Otro").`
+          : `Categoría "${cat.label}" eliminada.`
+      );
+      syncCategoriesToGitHub().catch(() => {});
+      if (reassigned > 0) {
+        syncCollectionQuiet(isEvents ? 'events' : 'expenses');
+      }
+    } catch (err) {
+      showToast(err.message || 'No se pudo eliminar la categoría.', 'error');
+    }
+  }
+
+  // =========================================================================
   // RENDERIZADO SEGURO — CALENDARIO Y RUTINAS (Cero innerHTML inseguro)
   // =========================================================================
   function renderEvents() {
     const perms = Auth.getPermissions(session);
     const cat = document.getElementById('filter-cat').value;
     const query = document.getElementById('search-cal').value;
-    const list = Events.filterEvents(appData.events, { category: cat, query });
+    const list = Events.filterEvents(appData.events, {
+      category: cat,
+      query,
+      categories: appData.categories.events
+    });
 
     const container = document.getElementById('events-list');
     container.textContent = '';
@@ -431,9 +743,10 @@
       const badgeRow = document.createElement('div');
       badgeRow.className = 'flex items-center gap-2 flex-wrap mb-1';
 
+      const evCatMeta = Categories.findEventCategory(appData.categories.events, ev.cat);
       const badge = document.createElement('span');
-      badge.className = `cat-badge cat-${ev.cat || 'otro'}`;
-      badge.textContent = Events.CATEGORY_LABELS[ev.cat] || ev.cat;
+      badge.className = `cat-badge cat-color-${evCatMeta.color || 'slate'}`;
+      badge.textContent = evCatMeta.label;
       badgeRow.appendChild(badge);
 
       const prog = Events.getRoutineProgress(ev);
@@ -660,10 +973,12 @@
     errEl.classList.add('hidden');
     errEl.textContent = '';
 
+    populateAllCategorySelects({
+      evCat: editingEvent ? editingEvent.cat : (appData.categories.events[0]?.id || 'visita')
+    });
     document.getElementById('dialog-event-title').textContent = editingEvent ? 'Editar actividad' : 'Nueva actividad / visita';
     document.getElementById('ev-id').value = editingEvent ? String(editingEvent.id) : '';
     document.getElementById('ev-title').value = editingEvent ? editingEvent.title : '';
-    document.getElementById('ev-cat').value = editingEvent ? editingEvent.cat : 'visita';
     document.getElementById('ev-date').value = editingEvent ? editingEvent.date : Events.formatLocalDate();
     document.getElementById('ev-start').value = editingEvent ? editingEvent.start : '10:00';
     document.getElementById('ev-end').value = editingEvent ? editingEvent.end : '18:00';
@@ -720,7 +1035,7 @@
       }
       showToast('Actividad actualizada.', 'success');
     } else {
-      const created = Events.createEventsFromInput(payload, new Date(), Date.now());
+      const created = Events.createEventsFromInput(payload, new Date(), Date.now(), appData.categories.events);
       appData.events = Events.sortEvents([...appData.events, ...created]);
       showToast(
         created.length > 1 ? `${created.length} actividades periódicas agregadas.` : 'Actividad agregada al calendario.',
@@ -850,7 +1165,11 @@
       catSelect.style.maxWidth = '230px';
       catSelect.setAttribute('aria-label', `Categoría del gasto ${g.desc}`);
       catSelect.disabled = !canModify;
-      Expenses.CATEGORIES.forEach((c) => {
+      const expenseCats = appData.categories.expenses.map((c) => c.label);
+      if (g.cat && !expenseCats.includes(g.cat)) {
+        expenseCats.push(g.cat);
+      }
+      expenseCats.forEach((c) => {
         const opt = document.createElement('option');
         opt.value = c;
         opt.textContent = c;
@@ -944,10 +1263,12 @@
     whoSelect.value = editing ? editing.who : (perms.canSelectExpenseOwner ? 'Mamá' : 'Marvin');
     whoSelect.disabled = !perms.canSelectExpenseOwner;
 
+    populateAllCategorySelects({
+      gasCat: editing ? editing.cat : (appData.categories.expenses[0]?.label || 'Alimentación')
+    });
     document.getElementById('gas-amount').value = editing ? String(editing.amount) : '';
     document.getElementById('gas-date').value = editing ? editing.date : Events.formatLocalDate();
     document.getElementById('gas-desc').value = editing ? editing.desc : '';
-    document.getElementById('gas-cat').value = editing ? editing.cat : 'Alimentación';
 
     dialog.showModal();
   }
@@ -1014,7 +1335,7 @@
         showToast('Boleta actualizada.', 'success');
       }
     } else {
-      const created = Expenses.createExpense(payload, session, new Date(), Date.now());
+      const created = Expenses.createExpense(payload, session, new Date(), Date.now(), appData.categories.expenses);
       appData.expenses.unshift(created);
       showToast('Boleta registrada correctamente.', 'success');
     }
@@ -1297,10 +1618,11 @@
     updateSyncBadge('syncing');
 
     try {
-      const [evRes, expRes, cfgRes] = await Promise.all([
+      const [evRes, expRes, cfgRes, catRes] = await Promise.all([
         Storage.readGitHubJsonFile(ghConfig, 'data/events.json'),
         Storage.readGitHubJsonFile(ghConfig, 'data/expenses.json'),
-        Storage.readGitHubJsonFile(ghConfig, 'data/config.json')
+        Storage.readGitHubJsonFile(ghConfig, 'data/config.json'),
+        Storage.readGitHubJsonFile(ghConfig, 'data/categories.json')
       ]);
 
       if (evRes) {
@@ -1323,6 +1645,13 @@
           pinsStore = { ...cfgRes.data.pins, ...pinsStore };
           Storage.safeWriteLocal(KEYS.PINS, pinsStore);
           updateAuthFormForEmail();
+        }
+      }
+      if (catRes) {
+        shas.categories = catRes.sha;
+        if (catRes.data && (Array.isArray(catRes.data.events) || Array.isArray(catRes.data.expenses))) {
+          appData.categories = Categories.normalizeCategoriesData(catRes.data);
+          populateAllCategorySelects();
         }
       }
 
@@ -1458,6 +1787,34 @@
     shas.config = res.sha;
   }
 
+  async function syncCategoriesToGitHub() {
+    if (!Storage.isGitHubConfigReady(ghConfig)) return;
+    updateSyncBadge('syncing');
+    try {
+      const remote = await Storage.readGitHubJsonFile(ghConfig, 'data/categories.json');
+      const currentSha = remote ? remote.sha : shas.categories;
+      const res = await Storage.writeGitHubJsonFile(
+        ghConfig,
+        'data/categories.json',
+        {
+          events: appData.categories.events,
+          expenses: appData.categories.expenses,
+          updatedAt: new Date().toISOString()
+        },
+        'Actualización catálogo de categorías (Mamá)',
+        currentSha
+      );
+      shas.categories = res.sha;
+      appData.pendingSync = false;
+      saveCache(false);
+    } catch (_err) {
+      appData.pendingSync = true;
+      saveCache(true);
+    } finally {
+      updateSyncBadge();
+    }
+  }
+
   async function syncAllNow() {
     if (!Storage.isGitHubConfigReady(ghConfig)) {
       openSettingsModal();
@@ -1466,6 +1823,9 @@
     await pullFromGitHub(false);
     await syncCollectionQuiet('events');
     await syncCollectionQuiet('expenses');
+    if (session && Auth.getPermissions(session).canManageCategories) {
+      await syncCategoriesToGitHub().catch(() => {});
+    }
     if (session && Incidents.hasIncidentsAccess(session) && appData.incidentsEncrypted) {
       await syncIncidentsToGitHub().catch(() => {});
     }
@@ -1565,6 +1925,7 @@
       exportedAt: new Date().toISOString(),
       events: appData.events,
       expenses: appData.expenses,
+      categories: appData.categories,
       incidentsEncrypted: perms.canAccessIncidents ? appData.incidentsEncrypted : null
     };
     const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' });
@@ -1591,6 +1952,10 @@
         }
         if (Array.isArray(parsed.expenses)) {
           appData.expenses = Storage.mergeByIdAndTimestamp(appData.expenses, parsed.expenses, []);
+        }
+        if (parsed.categories) {
+          appData.categories = Categories.normalizeCategoriesData(parsed.categories);
+          populateAllCategorySelects();
         }
         const perms = Auth.getPermissions(session);
         if (perms.canAccessIncidents && parsed.incidentsEncrypted) {
@@ -1666,13 +2031,33 @@
     document.getElementById('btn-copy-summary').addEventListener('click', copySummary);
     document.getElementById('btn-exp-cal').addEventListener('click', () => {
       if (!Auth.getPermissions(session).canExportCalendar) return;
-      Exporter.triggerCsvDownload('calendario-chris.csv', Exporter.buildCalendarRows(appData.events));
+      Exporter.triggerCsvDownload(
+        'calendario-chris.csv',
+        Exporter.buildCalendarRows(appData.events, appData.categories.events)
+      );
       showToast('Calendario exportado a Excel (CSV).', 'success');
     });
     document.getElementById('filter-cat').addEventListener('change', renderEvents);
     document.getElementById('search-cal').addEventListener('input', renderEvents);
     document.getElementById('ev-freq').addEventListener('change', toggleFreqFields);
     document.getElementById('form-event').addEventListener('submit', handleSaveEvent);
+
+    // CRUD Categorías: clic derecho (contextmenu) + botón auxiliar (solo Mamá)
+    document.getElementById('ev-cat-wrap').addEventListener('contextmenu', (e) => {
+      if (!Auth.getPermissions(session).canManageCategories) return;
+      e.preventDefault();
+      openCategoriesCrudModal('events');
+    });
+    document.getElementById('btn-manage-ev-cats').addEventListener('click', () => openCategoriesCrudModal('events'));
+
+    document.getElementById('gas-cat-wrap').addEventListener('contextmenu', (e) => {
+      if (!Auth.getPermissions(session).canManageCategories) return;
+      e.preventDefault();
+      openCategoriesCrudModal('expenses');
+    });
+    document.getElementById('btn-manage-gas-cats').addEventListener('click', () => openCategoriesCrudModal('expenses'));
+    document.getElementById('form-category').addEventListener('submit', handleSaveCategory);
+    document.getElementById('btn-cat-cancel-edit').addEventListener('click', resetCategoryForm);
 
     // Boletas y Gastos
     document.getElementById('btn-new-gas').addEventListener('click', () => openExpenseModal(null));
@@ -1750,6 +2135,7 @@
 
   function init() {
     applyTheme(getEffectiveTheme());
+    populateAllCategorySelects();
     bindEvents();
 
     const savedSession = Storage.safeReadLocal(KEYS.SESSION, null);

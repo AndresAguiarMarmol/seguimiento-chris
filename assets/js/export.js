@@ -36,7 +36,13 @@
     return '\uFEFF' + body;
   }
 
-  function buildCalendarRows(events) {
+  function buildCalendarRows(events, eventCategories = null) {
+    const catMap = { ...CATEGORY_LABELS };
+    if (Array.isArray(eventCategories)) {
+      eventCategories.forEach((c) => {
+        if (c && c.id) catMap[c.id] = c.label || c.id;
+      });
+    }
     const header = [
       'Fecha', 'Inicio', 'Fin', 'Categoría', 'Actividad',
       'Dientes', 'Comida', 'Qué comió', 'Siesta', 'Detalle siesta',
@@ -48,7 +54,7 @@
         e.date || '',
         e.start || '',
         e.end || '',
-        CATEGORY_LABELS[e.cat] || e.cat || '',
+        catMap[e.cat] || e.cat || '',
         e.title || '',
         r.dientes ? 'Si' : 'No',
         r.comida ? 'Si' : 'No',

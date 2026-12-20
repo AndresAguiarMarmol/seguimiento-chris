@@ -12,13 +12,14 @@ Registro de todo lo que debe preservarse entre sesiones de trabajo: arquitectura
 - **`chris_session`**: sesión activa `{ email, role, activeView, signedInAt }` (nunca guarda PIN ni clave en texto plano).
 - **`chris_gh_config`**: configuración de sincronización del dispositivo `{ owner, repo, branch, token }` apuntando al repositorio privado `seguimiento-chris-datos` (el token PAT jamás se almacena en el código fuente).
 - **`chris_pins`**: hashes PBKDF2/SHA-256 con sal de los PIN configurados por correo autorizado (sincronizable en `data/config.json` sin texto plano).
-- **`chris_cache_v1`**: caché local offline `{ events, expenses, incidentsEncrypted, updatedAt, pendingSync }`.
+- **`chris_cache_v1`**: caché local offline `{ events, expenses, categories: { events, expenses }, incidentsEncrypted, updatedAt, pendingSync }`.
 
 ### B. Persistencia maestra en GitHub (repositorio privado `seguimiento-chris-datos`)
 - `data/events.json`: arreglo de actividades y rutinas `{ id, title, cat, date, start, end, routines: { dientes, comida, siesta, bano, tareas, meds }, foodDetail, napDetail, notes, updatedBy, updatedAt }`.
 - `data/expenses.json`: arreglo de boletas/gastos `{ id, who, createdByEmail, amount, date, desc, cat, imgPath, imgDataUrl, updatedAt }`.
 - `data/incidents.enc.json`: contenedor cifrado AES-GCM (Web Crypto API) con las incidencias privadas de Mamá `{ version, iv, salt, ciphertext }` cuyo contenido plano `{ id, date, type, title, notes, updatedAt }` solo puede descifrarse en sesión `mama`.
 - `data/config.json`: metadatos no sensibles y hashes de PIN por perfil.
+- `data/categories.json`: catálogos dinámicos de categorías `{ events: [{ id, label, color, protected }], expenses: [{ id, label, protected }], updatedAt }`.
 
 ---
 
@@ -39,10 +40,17 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
 - **Estándar visual y cero compilación:** HTML5 semántico, Tailwind CSS CDN, CSS personalizado con variables `:root`, modo Claro/Oscuro, `<dialog>` nativos, firma obligatoria en `<footer>` (`Análisis/Diseño de Andrés Aguiar | Santiago de Chile`), sanitización anti-XSS y protección anti CSV-Injection.
 - **Metodología SDD estricta:** Constitución → Spec EARS → Clarificación → Plan → Tareas → TDD Red-Green con `node --test` → Validación integral.
 - **Preservación de foco y sincronización en `blur` (Spec 002, Opción 1-B):** Mientras el usuario escribe en campos de detalle (`foodDetail`, `napDetail`, `notes`), los cambios se respaldan solo localmente en `localStorage`; la sincronización a GitHub se dispara únicamente al salir del campo (`blur`) o al ocultar la pestaña (`visibilitychange`), mediante cola serializada (`syncQueues`) y reconciliación `Storage.reconcileAfterSync` para no perder texto nuevo en vuelo. Si no hubo fusión remota (`!res.merged`), no se re-renderiza el DOM; cuando sí ocurre re-renderizado (`pullFromGitHub` o `res.merged`), `renderPreservingFocus` restaura foco y selección exacta mediante `data-focus-key`.
+- **CRUD de Categorías en Calendario y Gastos (Spec 003, Opciones 1-A y 2-A):** Exclusivo de Mamá (`canManageCategories = isMamaView`), activado por clic derecho (`contextmenu`) sobre los selectores `#ev-cat` / `#gas-cat` y por botón auxiliar ⚙️ para móviles/teclado. Los catálogos se persisten en `data/categories.json` (`seguimiento-chris-datos`); la categoría `Otro` está protegida contra eliminación y borrar una categoría en uso reasigna automáticamente los registros asociados a `Otro`.
 
 ---
 
 ## 3. Historial de cambios
+
+### 2026-12-20 — CRUD de Categorías en Calendario y Boletas/Gastos (Spec 003)
+- Creada `specs/003-crud-categorias/{spec,plan,tasks}.md` con requisitos EARS `RF-34` a `RF-41`.
+- Implementado módulo puro `assets/js/categories.js` y permiso `canManageCategories` en `assets/js/auth.js` (exclusivo de Mamá), con validación anti-duplicados (insensible a tildes/mayúsculas), protección de `Otro`, cascada al renombrar gastos y reasignación automática a `Otro` al eliminar.
+- Integrados catálogos dinámicos en `events.js`, `expenses.js`, `export.js`, `index.html`, `assets/css/custom.css` y `assets/js/main.js` con modal nativo `<dialog id="dialog-categories">`, activación por clic derecho (`contextmenu`) + botón ⚙️ para móviles y sincronización en `data/categories.json` (`seguimiento-chris-datos`).
+- Suite ampliada a `40/40` pruebas en verde; `AGENTS.md` actualizado y cambios publicados en GitHub Pages.
 
 ### 2026-12-18 — Preservación de foco y sincronización en `blur` sin reproceso (Spec 002)
 - Creada `specs/002-preservacion-foco-sync/{spec,plan,tasks}.md` con requisitos EARS `RF-29` a `RF-33`.

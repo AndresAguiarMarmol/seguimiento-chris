@@ -63,7 +63,7 @@
     return expense.who === 'Marvin';
   }
 
-  function createExpense(input, session, now = new Date(), id = Date.now()) {
+  function createExpense(input, session, now = new Date(), id = Date.now(), allowedCategories = null) {
     const validation = validateExpenseInput(input);
     if (!validation.valid) {
       throw new Error(validation.errors[0]);
@@ -72,7 +72,10 @@
     const who = isMamaView && (input.who === 'Mamá' || input.who === 'Marvin')
       ? input.who
       : 'Marvin';
-    const cat = CATEGORIES.includes(input.cat) ? input.cat : 'Otro';
+    const validList = Array.isArray(allowedCategories) && allowedCategories.length
+      ? allowedCategories.map((c) => (typeof c === 'string' ? c : c.label))
+      : CATEGORIES;
+    const cat = validList.includes(input.cat) ? input.cat : 'Otro';
     const isoNow = (now instanceof Date ? now : new Date(now)).toISOString();
 
     return {

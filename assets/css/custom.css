@@ -315,11 +315,12 @@ html.dark .mode-pill.active-papa {
   border-radius: 999px;
 }
 
-.cat-visita { background-color: var(--accent-soft); color: var(--accent-ink); }
-.cat-colegio { background-color: var(--success-soft); color: var(--success-color); }
-.cat-medico { background-color: var(--danger-soft); color: var(--danger-color); }
-.cat-taller { background-color: var(--warning-soft); color: var(--warning-color); }
-.cat-otro { background-color: var(--bg-subtle); color: var(--text-secondary); }
+.cat-visita, .cat-color-blue { background-color: var(--accent-soft); color: var(--accent-ink); }
+.cat-colegio, .cat-color-green { background-color: var(--success-soft); color: var(--success-color); }
+.cat-medico, .cat-color-red { background-color: var(--danger-soft); color: var(--danger-color); }
+.cat-taller, .cat-color-amber { background-color: var(--warning-soft); color: var(--warning-color); }
+.cat-color-purple { background-color: var(--papa-soft); color: var(--papa-ink); }
+.cat-otro, .cat-color-slate { background-color: var(--bg-subtle); color: var(--text-secondary); }
 .badge-papa { background-color: var(--papa-soft); color: var(--papa-ink); }
 
 /* Chips de rutinas diarias */

@@ -92,3 +92,19 @@ test('RF-11 y RF-14: filtra actividades por categoría/búsqueda y genera resume
   assert.ok(summary.includes('Avena'));
   assert.ok(summary.includes('Llevar carnet'));
 });
+
+test('RF-37 y RF-38: acepta categorías personalizadas de calendario en creación y búsqueda', () => {
+  const customCats = [
+    { id: 'terapia', label: 'Terapia Ocupacional', color: 'purple' },
+    { id: 'otro', label: 'Otro', color: 'slate' }
+  ];
+  const created = events.createEventsFromInput(
+    { title: 'Sesión semanal', cat: 'terapia', date: '2026-12-21', start: '15:00', end: '16:00', freq: 'none' },
+    new Date(2026, 11, 20, 13, 0, 0),
+    500,
+    customCats
+  );
+  assert.equal(created[0].cat, 'terapia');
+  const found = events.filterEvents(created, { category: 'all', query: 'ocupacional', categories: customCats });
+  assert.equal(found.length, 1);
+});

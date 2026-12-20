@@ -66,6 +66,7 @@ test('RF-4, RF-5 y RF-21: matriz de permisos estricta según sesión y vista act
   assert.equal(mamaFull.canEditAnyExpense, true);
   assert.equal(mamaFull.canExportExpenses, true);
   assert.equal(mamaFull.canAccessIncidents, true);
+  assert.equal(mamaFull.canManageCategories, true);
   assert.equal(mamaFull.canResetPins, true);
 
   const mamaPreviewPapa = auth.getPermissions(
@@ -76,6 +77,7 @@ test('RF-4, RF-5 y RF-21: matriz de permisos estricta según sesión y vista act
   assert.equal(mamaPreviewPapa.canEditRoutines, true);
   assert.equal(mamaPreviewPapa.canExportExpenses, true);
   assert.equal(mamaPreviewPapa.canAccessIncidents, false);
+  assert.equal(mamaPreviewPapa.canManageCategories, false);
 
   const papaPerms = auth.getPermissions(auth.createSession('mcardenasing@gmail.com'));
   assert.equal(papaPerms.canManageEvents, false);
@@ -86,5 +88,6 @@ test('RF-4, RF-5 y RF-21: matriz de permisos estricta según sesión y vista act
   assert.equal(papaPerms.canEditAnyExpense, false);
   assert.equal(papaPerms.canExportExpenses, true);
   assert.equal(papaPerms.canAccessIncidents, false);
+  assert.equal(papaPerms.canManageCategories, false);
   assert.equal(papaPerms.canResetPins, false);
 });

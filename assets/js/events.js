@@ -151,7 +151,18 @@
     };
   }
 
-  function createEventsFromInput(input, now = new Date(), idSeed = Date.now()) {
+  function resolveCategoryMap(categories) {
+    if (!Array.isArray(categories) || !categories.length) {
+      return CATEGORY_LABELS;
+    }
+    const map = {};
+    for (const c of categories) {
+      if (c && c.id) map[c.id] = c.label || c.id;
+    }
+    return map;
+  }
+
+  function createEventsFromInput(input, now = new Date(), idSeed = Date.now(), categories = null) {
     const validation = validateEventInput(input);
     if (!validation.valid) {
       throw new Error(validation.errors[0]);
@@ -163,7 +174,8 @@
       weeklyDays: input.weeklyDays || []
     });
     const isoNow = (now instanceof Date ? now : new Date(now)).toISOString();
-    const cat = CATEGORY_LABELS[input.cat] ? input.cat : 'otro';
+    const catMap = resolveCategoryMap(categories);
+    const cat = catMap[input.cat] ? input.cat : 'otro';
 
     return dates.map((d, idx) => ({
       id: idSeed + idx,
@@ -227,13 +239,14 @@
     );
   }
 
-  function filterEvents(events, { category = 'all', query = '' } = {}) {
+  function filterEvents(events, { category = 'all', query = '', categories = null } = {}) {
     const q = normalizeText(query);
+    const catMap = resolveCategoryMap(categories);
     return sortEvents(events).filter((ev) => {
       if (category && category !== 'all' && ev.cat !== category) return false;
       if (!q) return true;
       const haystack = normalizeText(
-        `${ev.title} ${ev.date} ${CATEGORY_LABELS[ev.cat] || ev.cat} ${ev.foodDetail || ''} ${ev.napDetail || ''} ${ev.notes || ''}`
+        `${ev.title} ${ev.date} ${catMap[ev.cat] || CATEGORY_LABELS[ev.cat] || ev.cat} ${ev.foodDetail || ''} ${ev.napDetail || ''} ${ev.notes || ''}`
       );
       return haystack.includes(q);
     });

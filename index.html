@@ -352,15 +352,23 @@
         <label for="ev-title" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Título</label>
         <input id="ev-title" type="text" required autofocus placeholder="Ej: Visita papá / Control pediatra" class="field-input">
       </div>
-      <div>
-        <label for="ev-cat" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Categoría</label>
-        <select id="ev-cat" class="field-input">
-          <option value="visita">Visita Papá (Marvin)</option>
-          <option value="colegio">Colegio / Jardín</option>
-          <option value="medico">Médico / Salud</option>
-          <option value="taller">Deporte / Taller</option>
-          <option value="otro">Otro</option>
-        </select>
+      <div id="ev-cat-wrap">
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <label for="ev-cat" class="block text-xs font-bold" style="color: var(--text-secondary);">Categoría</label>
+          <span id="ev-cat-hint" class="text-[11px] font-medium" style="color: var(--text-secondary);">Clic derecho o ⚙️ para gestionar</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <select id="ev-cat" class="field-input flex-1">
+            <option value="visita">Visita Papá (Marvin)</option>
+            <option value="colegio">Colegio / Jardín</option>
+            <option value="medico">Médico / Salud</option>
+            <option value="taller">Deporte / Taller</option>
+            <option value="otro">Otro</option>
+          </select>
+          <button id="btn-manage-ev-cats" type="button" class="btn-base btn-soft btn-icon flex-shrink-0" aria-label="Gestionar categorías de calendario" title="Gestionar categorías (o clic derecho)">
+            <i data-lucide="settings-2" class="w-4 h-4"></i>
+          </button>
+        </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div>
@@ -453,16 +461,24 @@
         <input id="gas-desc" type="text" required placeholder="Ej: Supermercado, Farmacia, Colación" class="field-input">
       </div>
 
-      <div>
-        <label for="gas-cat" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Categoría</label>
-        <select id="gas-cat" class="field-input">
-          <option value="Alimentación">Alimentación</option>
-          <option value="Salud / Farmacia">Salud / Farmacia</option>
-          <option value="Ropa / Calzado">Ropa / Calzado</option>
-          <option value="Colegio / Útiles">Colegio / Útiles</option>
-          <option value="Recreación / Paseos">Recreación / Paseos</option>
-          <option value="Otro">Otro</option>
-        </select>
+      <div id="gas-cat-wrap">
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <label for="gas-cat" class="block text-xs font-bold" style="color: var(--text-secondary);">Categoría</label>
+          <span id="gas-cat-hint" class="hidden text-[11px] font-medium" style="color: var(--text-secondary);">Clic derecho o ⚙️ para gestionar</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <select id="gas-cat" class="field-input flex-1">
+            <option value="Alimentación">Alimentación</option>
+            <option value="Salud / Farmacia">Salud / Farmacia</option>
+            <option value="Ropa / Calzado">Ropa / Calzado</option>
+            <option value="Colegio / Útiles">Colegio / Útiles</option>
+            <option value="Recreación / Paseos">Recreación / Paseos</option>
+            <option value="Otro">Otro</option>
+          </select>
+          <button id="btn-manage-gas-cats" type="button" class="hidden btn-base btn-soft btn-icon flex-shrink-0" aria-label="Gestionar categorías de boletas y gastos" title="Gestionar categorías (o clic derecho)">
+            <i data-lucide="settings-2" class="w-4 h-4"></i>
+          </button>
+        </div>
       </div>
 
       <p id="gas-error" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" style="background: var(--danger-soft); color: var(--danger-color);" role="alert"></p>
@@ -622,8 +638,68 @@
     </div>
   </dialog>
 
+  <!-- Modal CRUD de Categorías (Solo Mamá · Calendario y Boletas/Gastos) -->
+  <dialog id="dialog-categories" class="app-dialog" aria-labelledby="dialog-categories-title">
+    <div class="p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--border-color);">
+        <div>
+          <h1 id="dialog-categories-title" class="text-base font-extrabold">Gestionar categorías</h1>
+          <p id="dialog-categories-subtitle" class="text-xs" style="color: var(--text-secondary);"></p>
+        </div>
+        <button type="button" data-close-dialog="dialog-categories" class="btn-base btn-soft btn-icon" aria-label="Cerrar gestión de categorías">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="form-category" class="subtle-box p-3.5 space-y-3">
+        <input type="hidden" id="cat-edit-id">
+        <div class="flex items-center justify-between gap-2">
+          <strong id="cat-form-heading" class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Nueva categoría</strong>
+          <button id="btn-cat-cancel-edit" type="button" class="hidden text-xs font-bold underline" style="color: var(--text-secondary);">Cancelar edición</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div id="cat-name-col" class="sm:col-span-2">
+            <label for="cat-name-input" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Nombre</label>
+            <input id="cat-name-input" type="text" required maxlength="48" placeholder="Ej: Deportes, Transporte..." class="field-input">
+          </div>
+          <div id="cat-color-wrap">
+            <label for="cat-color-select" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Color</label>
+            <select id="cat-color-select" class="field-input">
+              <option value="blue">Azul</option>
+              <option value="green">Verde</option>
+              <option value="red">Rojo</option>
+              <option value="amber">Ámbar</option>
+              <option value="purple">Morado</option>
+              <option value="slate">Gris</option>
+            </select>
+          </div>
+        </div>
+
+        <p id="cat-error" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" style="background: var(--danger-soft); color: var(--danger-color);" role="alert"></p>
+
+        <div class="flex justify-end">
+          <button id="btn-cat-submit" type="submit" class="btn-base btn-primary">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span id="btn-cat-submit-text">Agregar categoría</span>
+          </button>
+        </div>
+      </form>
+
+      <div class="space-y-2">
+        <h2 class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Categorías actuales</h2>
+        <div id="categories-crud-list" class="space-y-2 max-h-[42dvh] overflow-y-auto pr-1"></div>
+      </div>
+
+      <div class="flex justify-end pt-2 border-t" style="border-color: var(--border-color);">
+        <button type="button" data-close-dialog="dialog-categories" class="btn-base btn-soft">Listo</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Módulos de lógica pura + controlador de interfaz (sin compilación) -->
   <script src="assets/js/auth.js"></script>
+  <script src="assets/js/categories.js"></script>
   <script src="assets/js/events.js"></script>
   <script src="assets/js/expenses.js"></script>
   <script src="assets/js/incidents.js"></script>

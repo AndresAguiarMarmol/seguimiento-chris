@@ -170,6 +170,7 @@
         canEditAnyExpense: false,
         canExportExpenses: false,
         canAccessIncidents: false,
+        canManageCategories: false,
         canSwitchView: false,
         canResetPins: false
       };
@@ -188,6 +189,7 @@
       canEditAnyExpense: isMamaView,
       canExportExpenses: true,
       canAccessIncidents: isMamaView,
+      canManageCategories: isMamaView,
       canSwitchView: isMamaActual,
       canResetPins: isMamaActual
     };

@@ -60,3 +60,12 @@ test('Spec 002 (RF-29 a RF-33): preservación de foco, sync en blur, cola serial
   assert.match(mainJs, /syncQueues/);
   assert.equal(/detailDebounceTimer/.test(mainJs), false, 'No debe existir debounce que dispare sync mientras el usuario escribe');
 });
+
+test('Spec 003 (RF-34 a RF-41): modal CRUD de categorías, clic derecho (contextmenu) y carga de categories.js', () => {
+  assert.ok(html.includes('<script src="assets/js/categories.js"></script>'));
+  assert.ok(html.includes('id="dialog-categories"'));
+  assert.ok(html.includes('id="btn-manage-ev-cats"'));
+  assert.ok(html.includes('id="btn-manage-gas-cats"'));
+  assert.match(mainJs, /addEventListener\(['"]contextmenu['"]/);
+  assert.match(mainJs, /data\/categories\.json/);
+});

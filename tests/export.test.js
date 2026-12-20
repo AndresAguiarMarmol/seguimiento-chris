@@ -54,3 +54,11 @@ test('RF-26: construye filas de calendario e incidencias', () => {
   assert.equal(incRows.length, 2);
   assert.equal(incRows[1][2], 'Tarde');
 });
+
+test('RF-38: buildCalendarRows usa nombres de categorías personalizadas al exportar CSV', () => {
+  const rows = exporter.buildCalendarRows(
+    [{ date: '2026-12-20', start: '10:00', end: '11:00', cat: 'terapia', title: 'Sesión', routines: {} }],
+    [{ id: 'terapia', label: 'Terapia Ocupacional', color: 'purple' }]
+  );
+  assert.equal(rows[1][3], 'Terapia Ocupacional');
+});

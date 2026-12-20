@@ -30,6 +30,7 @@ Aplicación web de coparentalidad y seguimiento infantil para **Chris**: gestió
 - **CSS personalizado:** `assets/css/custom.css` con variables `:root` (tema claro/oscuro), animaciones respetando `prefers-reduced-motion` y reglas de impresión `@media print`.
 - **JavaScript Vanilla ES6+ modular (sin bundlers):**
   - `assets/js/auth.js`: RBAC por correo autorizado, validación PIN (hash SHA-256/PBKDF2) y sesión.
+  - `assets/js/categories.js`: Lógica pura CRUD de categorías de Calendario y Boletas/Gastos (solo `mama`, anti-duplicados, reasignación segura a `Otro`).
   - `assets/js/events.js`: Lógica pura de actividades, recurrencias, rutinas y resumen WhatsApp.
   - `assets/js/expenses.js`: Lógica pura de gastos CLP, estadísticas, permisos por propietario y compresión de boletas.
   - `assets/js/incidents.js`: Lógica pura de incidencias privadas (solo `mama`) y cifrado AES-GCM.
@@ -53,6 +54,7 @@ Aplicación web de coparentalidad y seguimiento infantil para **Chris**: gestió
 5. **Exportación e Impresión:** Probar descarga CSV (Excel) y previsualización PDF (`Ctrl + P`).
 6. **Vista móvil:** Verificar en DevTools (375×667 px y 390×844 px) sin desbordamiento horizontal y con botones táctiles cómodos.
 7. **Escritura fluida durante sincronización:** Escribir en los campos de comida, siesta y notas con GitHub sincronizado y confirmar que el cursor/foco nunca se pierde al escribir ni al pasar de un campo a otro (la sincronización ocurre al salir del campo `blur` sin destruir el DOM).
+8. **CRUD de Categorías (clic derecho / botón ⚙️):** En Modo Mamá, abrir *Nueva actividad* y *Registrar boleta/gasto*, hacer clic derecho sobre el campo Categoría (o pulsar ⚙️) y comprobar creación, edición, protección de `Otro` y reasignación a `Otro` al eliminar; en Vista Papá (Marvin), confirmar que el gestor de categorías no está disponible.
 
 ---
 

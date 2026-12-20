@@ -67,3 +67,16 @@ test('RF-19: filtra boletas por responsable, categoría, mes y búsqueda de text
   assert.equal(expenses.filterExpenses(items, { cat: 'Salud / Farmacia' }).length, 1);
   assert.equal(expenses.filterExpenses(items, { query: 'colacion' }).length, 1);
 });
+
+test('RF-37: createExpense acepta categorías personalizadas activas del catálogo', () => {
+  const mamaSession = auth.createSession('mariamaguiar23@gmail.com');
+  const customCats = ['Alimentación', 'Transporte / Uber', 'Otro'];
+  const exp = expenses.createExpense(
+    { amount: 9500, desc: 'Uber clínica', date: '2026-12-20', who: 'Mamá', cat: 'Transporte / Uber' },
+    mamaSession,
+    new Date(2026, 11, 20, 13, 0, 0),
+    99,
+    customCats
+  );
+  assert.equal(exp.cat, 'Transporte / Uber');
+});
