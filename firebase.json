@@ -1,0 +1,21 @@
+{
+  "firestore": {
+    "database": "(default)",
+    "location": "southamerica-west1",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Seguimiento Chris",
+        "supportEmail": "andres.aguiar.marmol@gmail.com",
+        "authorizedRedirectUris": [
+          "https://seguimiento-chris-app.firebaseapp.com/__/auth/handler",
+          "https://andresaguiarmarmol.github.io/seguimiento-chris/",
+          "http://localhost"
+        ]
+      }
+    }
+  }
+}

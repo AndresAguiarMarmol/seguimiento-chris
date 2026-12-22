@@ -51,16 +51,16 @@
   <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <!-- ===================================================================
-       PANTALLA DE ACCESO (Control por correo autorizado + PIN seguro)
+       PANTALLA DE ACCESO (Firebase Auth · Google Sign-In con Allowlist)
        =================================================================== -->
   <section id="auth-screen" class="flex-1 flex items-center justify-center px-4 py-8" aria-labelledby="auth-heading">
-    <div class="surface-card w-full max-w-md p-6 sm:p-7">
-      <div class="flex items-center justify-between gap-3 mb-5">
+    <div class="surface-card w-full max-w-md p-6 sm:p-7 space-y-5">
+      <div class="flex items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <img src="assets/img/icon-chris.svg" alt="" class="w-11 h-11 rounded-xl" width="44" height="44">
           <div>
             <h1 id="auth-heading" class="text-xl font-extrabold tracking-tight leading-tight">Seguimiento Chris</h1>
-            <p class="text-xs font-medium" style="color: var(--text-secondary);">Acceso privado autorizado</p>
+            <p class="text-xs font-medium" style="color: var(--text-secondary);">Acceso privado con Google y FireDB</p>
           </div>
         </div>
         <button id="btn-theme-auth" type="button" class="btn-base btn-soft btn-icon" aria-label="Cambiar tema claro u oscuro" title="Tema claro / oscuro">
@@ -68,37 +68,25 @@
         </button>
       </div>
 
-      <form id="auth-form" novalidate class="space-y-4">
-        <div>
-          <label for="auth-email" class="block text-xs font-bold mb-1.5" style="color: var(--text-secondary);">Correo electrónico autorizado</label>
-          <input id="auth-email" name="email" type="email" required autocomplete="email" placeholder="nombre@gmail.com" class="field-input">
-        </div>
+      <p class="text-sm leading-relaxed" style="color: var(--text-secondary);">
+        Inicia sesión con tu cuenta autorizada de Google para sincronizar en tiempo real el calendario, rutinas y boletas de Chris en <strong>Cloud Firestore</strong>.
+      </p>
 
-        <div id="auth-pin-group">
-          <div class="flex items-center justify-between mb-1.5">
-            <label for="auth-pin" id="auth-pin-label" class="block text-xs font-bold" style="color: var(--text-secondary);">PIN personal (4 a 12 dígitos)</label>
-            <span id="auth-pin-mode-badge" class="hidden text-xs font-bold px-2 py-0.5 rounded-full" style="background: var(--accent-soft); color: var(--accent-ink);">Primer acceso</span>
-          </div>
-          <input id="auth-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" minlength="4" maxlength="12" required autocomplete="current-password" placeholder="••••" class="field-input tabular-nums">
-        </div>
+      <div class="space-y-3">
+        <button id="btn-google-signin" type="button" class="btn-base btn-primary touch-target w-full">
+          <i data-lucide="shield-check" class="w-4 h-4"></i>
+          <span id="google-signin-text">Iniciar sesión con Google</span>
+        </button>
 
-        <div id="auth-pin-confirm-group" class="hidden">
-          <label for="auth-pin-confirm" class="block text-xs font-bold mb-1.5" style="color: var(--text-secondary);">Confirmar PIN personal</label>
-          <input id="auth-pin-confirm" name="pinConfirm" type="password" inputmode="numeric" pattern="[0-9]{4,12}" minlength="4" maxlength="12" autocomplete="new-password" placeholder="Repite tu PIN" class="field-input tabular-nums">
-          <p class="text-xs mt-1.5" style="color: var(--text-secondary);">Este PIN se guarda cifrado con hash PBKDF2 en tu dispositivo y en el repositorio privado si conectas GitHub.</p>
-        </div>
+        <p id="auth-status-loading" class="hidden text-xs text-center font-medium" style="color: var(--text-secondary);">
+          Verificando sesión segura con Firebase...
+        </p>
 
         <p id="auth-error" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" style="background: var(--danger-soft); color: var(--danger-color);" role="alert"></p>
+      </div>
 
-        <button id="auth-submit-btn" type="submit" class="btn-base btn-primary w-full">
-          <i data-lucide="shield-check" class="w-4 h-4"></i>
-          <span id="auth-submit-text">Ingresar</span>
-        </button>
-      </form>
-
-      <div class="mt-5 pt-4 border-t flex items-center justify-between gap-2 text-xs" style="border-color: var(--border-color); color: var(--text-secondary);">
-        <span>¿Cambias de dispositivo?</span>
-        <button id="btn-open-gh-from-auth" type="button" class="font-bold underline" style="color: var(--accent-color);">Conectar datos GitHub</button>
+      <div class="pt-4 border-t text-xs space-y-1" style="border-color: var(--border-color); color: var(--text-secondary);">
+        <p><strong>Seguridad:</strong> Solo las cuentas registradas de Mamá y Papá (Marvin) tienen acceso verificado en servidor.</p>
       </div>
     </div>
   </section>
@@ -116,9 +104,9 @@
               <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight truncate">Seguimiento Chris</h1>
               <div class="flex items-center gap-2 text-xs" style="color: var(--text-secondary);">
                 <span id="header-user-label" class="font-semibold truncate"></span>
-                <button id="btn-sync-status" type="button" class="no-print inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline" title="Sincronizar con GitHub">
+                <button id="btn-sync-status" type="button" class="no-print inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline" title="Estado de conexión Cloud Firestore">
                   <span id="sync-dot" class="w-2 h-2 rounded-full inline-block" style="background: var(--warning-color);"></span>
-                  <span id="sync-text">Modo local</span>
+                  <span id="sync-text">Conectando FireDB...</span>
                 </button>
               </div>
             </div>
@@ -137,7 +125,7 @@
             <button id="btn-theme" type="button" class="btn-base btn-soft btn-icon" aria-label="Cambiar tema claro u oscuro" title="Tema claro / oscuro">
               <i data-lucide="moon" class="w-4 h-4"></i>
             </button>
-            <button id="btn-settings" type="button" class="btn-base btn-soft btn-icon" aria-label="Configuración y sincronización GitHub" title="Configuración y GitHub">
+            <button id="btn-settings" type="button" class="btn-base btn-soft btn-icon" aria-label="Configuración, FireDB y respaldos" title="Configuración y FireDB">
               <i data-lucide="settings" class="w-4 h-4"></i>
             </button>
             <button id="btn-logout" type="button" class="btn-base btn-danger-soft btn-icon" aria-label="Cerrar sesión" title="Cerrar sesión">
@@ -280,7 +268,7 @@
             </div>
             <div>
               <h2 id="inc-vault-title" class="text-base font-bold">Bóveda privada de Incidencias (AES-GCM)</h2>
-              <p id="inc-vault-desc" class="text-xs mt-1" style="color: var(--text-secondary);">Tus incidencias se cifran localmente antes de guardarse en GitHub. Solo tú puedes leerlas con tu clave privada.</p>
+              <p id="inc-vault-desc" class="text-xs mt-1" style="color: var(--text-secondary);">Tus incidencias están protegidas por reglas del servidor (solo Mamá) y cifradas localmente con AES-GCM antes de guardarse en FireDB.</p>
             </div>
           </div>
           <form id="inc-vault-form" class="flex flex-col sm:flex-row gap-2.5">
@@ -580,54 +568,35 @@
     </form>
   </dialog>
 
-  <!-- Modal Configuración, GitHub Sync y Gestión de PIN -->
+  <!-- Modal Configuración, FireDB (Cloud Firestore) y Respaldo -->
   <dialog id="dialog-settings" class="app-dialog" aria-labelledby="settings-title">
     <div class="p-5 space-y-5">
       <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--border-color);">
-        <h1 id="settings-title" class="text-base font-extrabold">Configuración y Sincronización GitHub</h1>
+        <h1 id="settings-title" class="text-base font-extrabold">Configuración · Cloud Firestore (FireDB)</h1>
         <button type="button" data-close-dialog="dialog-settings" class="btn-base btn-soft btn-icon" aria-label="Cerrar configuración">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <form id="form-gh-config" class="space-y-3">
-        <h2 class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Repositorio privado de datos en GitHub</h2>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label for="gh-owner" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Usuario / Organización</label>
-            <input id="gh-owner" type="text" required value="AndresAguiarMarmol" class="field-input">
-          </div>
-          <div>
-            <label for="gh-repo" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Repositorio privado</label>
-            <input id="gh-repo" type="text" required value="seguimiento-chris-datos" class="field-input">
-          </div>
+      <div class="subtle-box p-3.5 space-y-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h2 class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Base de datos en tiempo real</h2>
+          <span id="fb-settings-badge" class="cat-badge cat-color-green">FireDB Activo</span>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div>
-            <label for="gh-branch" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Rama</label>
-            <input id="gh-branch" type="text" required value="main" class="field-input">
-          </div>
-          <div class="sm:col-span-2">
-            <label for="gh-token" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Fine-Grained Token (PAT solo en este dispositivo)</label>
-            <div class="flex items-center gap-1.5">
-              <input id="gh-token" name="gh_pat_device" type="password" placeholder="github_pat_..." autocomplete="new-password" spellcheck="false" autocapitalize="off" autocorrect="off" class="field-input flex-1">
-              <button id="btn-toggle-gh-token" type="button" class="btn-base btn-soft btn-icon" aria-label="Mostrar u ocultar token" title="Mostrar / ocultar token">
-                <i data-lucide="eye" class="w-4 h-4"></i>
-              </button>
-            </div>
-            <p id="gh-token-hint" class="text-xs mt-1" style="color: var(--text-secondary);"></p>
-          </div>
+        <p class="text-xs" style="color: var(--text-secondary);">Proyecto Firebase: <strong id="fb-project-label">seguimiento-chris-app</strong></p>
+        <p class="text-xs" style="color: var(--text-secondary);">Cuenta conectada: <strong id="fb-user-email-label">—</strong></p>
+        <p id="fb-status-msg" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" role="alert"></p>
+        <div class="pt-1 flex items-center gap-2 flex-wrap">
+          <button id="btn-migrate-local" type="button" class="btn-base btn-soft text-xs">
+            <i data-lucide="cloud-upload" class="w-4 h-4"></i>
+            <span>Subir datos locales a FireDB</span>
+          </button>
         </div>
-        <p id="gh-status-msg" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" role="alert"></p>
-        <p class="text-xs" style="color: var(--text-secondary);">El token se guarda únicamente en este navegador y jamás se incluye en el código fuente. En GitHub debe tener permiso <strong>Contents: Read and write</strong> sobre <code>seguimiento-chris-datos</code>.</p>
-        <div class="flex items-center gap-2 flex-wrap">
-          <button type="submit" class="btn-base btn-primary">Guardar y sincronizar</button>
-          <button id="btn-gh-disconnect" type="button" class="btn-base btn-soft">Desconectar token</button>
-        </div>
-      </form>
+      </div>
 
       <div id="settings-backup-section" class="pt-4 border-t space-y-2.5" style="border-color: var(--border-color);">
         <h2 class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Respaldo local JSON</h2>
+        <p class="text-xs" style="color: var(--text-secondary);">Descarga una copia local de seguridad o importa un respaldo JSON para sincronizarlo en FireDB.</p>
         <div class="flex items-center gap-2 flex-wrap">
           <button id="btn-export-backup" type="button" class="btn-base btn-soft">
             <i data-lucide="download" class="w-4 h-4"></i>
@@ -638,16 +607,6 @@
             <span>Importar JSON</span>
             <input id="input-import-backup" type="file" accept="application/json" class="hidden">
           </label>
-        </div>
-      </div>
-
-      <!-- Gestión de PINs (visible solo para Mamá autenticada) -->
-      <div id="settings-pins-section" class="hidden pt-4 border-t space-y-2.5" style="border-color: var(--border-color);">
-        <h2 class="text-xs font-extrabold uppercase tracking-wide" style="color: var(--text-secondary);">Seguridad de perfiles (Solo Mamá)</h2>
-        <p class="text-xs" style="color: var(--text-secondary);">Si Marvin o tú olvidan su PIN, puedes restablecerlo aquí para que se configure uno nuevo en el próximo ingreso.</p>
-        <div class="flex items-center gap-2 flex-wrap">
-          <button id="btn-reset-pin-mama" type="button" class="btn-base btn-soft text-xs">Restablecer PIN Mamá</button>
-          <button id="btn-reset-pin-papa" type="button" class="btn-base btn-soft text-xs">Restablecer PIN Marvin</button>
         </div>
       </div>
     </div>
@@ -712,7 +671,7 @@
     </div>
   </dialog>
 
-  <!-- Módulos de lógica pura + controlador de interfaz (sin compilación) -->
+  <!-- Módulos de lógica pura + FireDB + controlador de interfaz (sin compilación) -->
   <script src="assets/js/auth.js"></script>
   <script src="assets/js/categories.js"></script>
   <script src="assets/js/events.js"></script>
@@ -720,6 +679,8 @@
   <script src="assets/js/incidents.js"></script>
   <script src="assets/js/export.js"></script>
   <script src="assets/js/storage.js"></script>
+  <script src="assets/js/firebase-config.js"></script>
+  <script src="assets/js/firebase-store.js"></script>
   <script src="assets/js/main.js"></script>
 </body>
 </html>

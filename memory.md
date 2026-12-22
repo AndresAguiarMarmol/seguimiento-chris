@@ -9,17 +9,14 @@ Registro de todo lo que debe preservarse entre sesiones de trabajo: arquitectura
 
 ### A. Persistencia en `localStorage` (caché local y preferencias de dispositivo)
 - **`chris_theme`**: `"light"` | `"dark"` (respeta preferencia del sistema si no existe).
-- **`chris_session`**: sesión activa `{ email, role, activeView, signedInAt }` (nunca guarda PIN ni clave en texto plano).
-- **`chris_gh_config`**: configuración de sincronización del dispositivo `{ owner, repo, branch, token }` apuntando al repositorio privado `seguimiento-chris-datos` (el token PAT jamás se almacena en el código fuente).
-- **`chris_pins`**: hashes PBKDF2/SHA-256 con sal de los PIN configurados por correo autorizado (sincronizable en `data/config.json` sin texto plano).
+- **`chris_session`**: preferencia de vista local `{ email, role, activeView, signedInAt }` (la identidad real la verifica Firebase Authentication).
 - **`chris_cache_v1`**: caché local offline `{ events, expenses, categories: { events, expenses }, incidentsEncrypted, updatedAt, pendingSync }`.
 
-### B. Persistencia maestra en GitHub (repositorio privado `seguimiento-chris-datos`)
-- `data/events.json`: arreglo de actividades y rutinas `{ id, title, cat, date, start, end, routines: { dientes, comida, siesta, bano, tareas, meds }, foodDetail, napDetail, notes, updatedBy, updatedAt }`.
-- `data/expenses.json`: arreglo de boletas/gastos `{ id, who, createdByEmail, amount, date, desc, cat, imgPath, imgDataUrl, updatedAt }`.
-- `data/incidents.enc.json`: contenedor cifrado AES-GCM (Web Crypto API) con las incidencias privadas de Mamá `{ version, iv, salt, ciphertext }` cuyo contenido plano `{ id, date, type, title, notes, updatedAt }` solo puede descifrarse en sesión `mama`.
-- `data/config.json`: metadatos no sensibles y hashes de PIN por perfil.
-- `data/categories.json`: catálogos dinámicos de categorías `{ events: [{ id, label, color, protected }], expenses: [{ id, label, protected }], updatedAt }`.
+### B. Persistencia maestra en Cloud Firestore (`seguimiento-chris-app` · `southamerica-west1`, Standard Edition)
+- `events/{eventId}`: documentos de actividades y rutinas `{ id, title, cat, date, start, end, routines: { dientes, comida, siesta, bano, tareas, meds }, foodDetail, napDetail, notes, updatedBy, updatedAt }`.
+- `expenses/{expenseId}`: documentos de boletas/gastos CLP `{ id, who, createdByEmail, amount, date, desc, cat, img, updatedAt }` (con imagen comprimida < 900 KB).
+- `meta/categories`: catálogos dinámicos de categorías `{ events: [{ id, label, color, protected }], expenses: [{ id, label, protected }], updatedAt }`.
+- `private_vault/incidents`: bóveda cifrada AES-GCM `{ version, alg, salt, iv, ciphertext, updatedAt }` — acceso lectura/escritura exclusivo de `mariamaguiar23@gmail.com` reforzado en servidor por `firestore.rules`.
 
 ---
 
@@ -27,11 +24,13 @@ Registro de todo lo que debe preservarse entre sesiones de trabajo: arquitectura
 
 Decisiones aprobadas que deben respetarse salvo indicación explícita del usuario:
 
-- **Arquitectura de 2 repositorios en GitHub (Opción 1-A):** Repositorio público `seguimiento-chris` para código y publicación en GitHub Pages; repositorio privado `seguimiento-chris-datos` para todos los datos JSON y comprobantes vía GitHub REST API (Contents API) con manejo de concurrencia (`sha`) y respaldo offline en `localStorage`.
-- **Autenticación por correo autorizado + PIN individual (Opción 2-B):**
+- **Persistencia en tiempo real en Cloud Firestore + Código en GitHub Pages (Spec 005, Opciones 1-A, 2-A, 3-A, 4-A):** Código público en `seguimiento-chris` (GitHub Pages); datos en tiempo real en **Cloud Firestore Standard Edition** (`seguimiento-chris-app`, región `southamerica-west1` Santiago de Chile) con caché offline persistente y respaldo/importación JSON local.
+- **Autenticación con Firebase Auth (Google Sign-In) + Reglas en Servidor (`firestore.rules`):**
   - `mariamaguiar23@gmail.com` → rol `mama` (acceso total + facultad de alternar a vista `papa`).
   - `mcardenasing@gmail.com` → rol `papa` (acceso exclusivo a vista Papá/Marvin).
-  - Validación de PIN mediante Web Crypto API (hash con sal, nunca en texto plano).
+  - Cualquier tercer correo es desconectado inmediatamente en cliente y bloqueado en servidor (`allow read, write: if false`).
+  - `firestore.rules` (redactadas por `firestore-rules-author`) restringe a Marvin a actualizar solo `routines`/`foodDetail`/`napDetail`/`notes`/`updatedBy`/`updatedAt` en `events`, gestionar únicamente sus propias boletas en `expenses` y deniega por completo `private_vault/incidents` y escritura en `meta/categories`.
+- **Doble capa en Incidencias (Spec 005, Opción 4-A):** `private_vault/incidents` está bloqueado en servidor para todo usuario distinto de `mariamaguiar23@gmail.com` y además cifrado en cliente con AES-GCM 256-bit.
 - **Permisos granulares para Marvin (Opción 3):**
   - Calendario: solo lectura de horarios, sin crear/editar/borrar ni exportar CSV calendario; sí marca rutinas, completa comida/siesta/notas y copia resumen WhatsApp.
   - Gastos: puede registrar boletas, editar/eliminar **únicamente las creadas por Marvin** y exportar Excel (CSV) de Gastos.
@@ -46,6 +45,12 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
 ---
 
 ## 3. Historial de cambios
+
+### 2026-12-22 — Migración de datos a Cloud Firestore (FireDB) y Google Sign-In (Spec 005)
+- Creado proyecto Firebase **`seguimiento-chris-app`** (*Seguimiento Chris*), registrada Web App (`1:247701096124:web:a37b5e1a73d5b00a82f2b9`), provisionada base **Cloud Firestore Standard Edition** en `southamerica-west1` (Santiago de Chile) y habilitado **Firebase Auth (Google Sign-In)**.
+- Delegada la autoría de `firestore.rules` al subagente especialista `firestore-rules-author` (RBAC estricto en servidor por correo verificado, horarios inmutables para Marvin, propiedad inmutable en boletas y `private_vault/incidents` exclusivo de Mamá) y desplegadas reglas e índices en Firebase.
+- Creada `specs/005-migracion-firestore/{spec,plan,tasks}.md`, implementados `assets/js/firebase-config.js` y `assets/js/firebase-store.js` (TDD en `tests/firebase-store.test.js`), actualizada interfaz en `index.html` y `assets/js/main.js` con Google Sign-In, escucha en tiempo real (`onSnapshot` + `renderPreservingFocus` + guardado de notas en `blur`) y herramienta de migración de datos locales a FireDB.
+- Actualizados `docs/constitution.md`, `AGENTS.md`, `README.md` y `memory.md`; suite ampliada a `47/47` pruebas en verde y publicada en GitHub Pages.
 
 ### 2026-12-22 — Comprobante de boleta desde cámara o memoria del dispositivo (Spec 004)
 - Creada `specs/004-comprobante-galeria/{spec,plan,tasks}.md` con requisitos EARS `RF-42` a `RF-45`.

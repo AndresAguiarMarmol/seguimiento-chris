@@ -1,0 +1,294 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Seguimiento Chris (seguimiento-chris-app)
+// ===============================================================
+//
+// Authentication:
+//   - Firebase Authentication (Google Sign-In) with verified email required.
+//   - Strict 2-user email allowlist (lowercase comparison):
+//       * Mamá (Mariam): 'mariamaguiar23@gmail.com' -> role 'mama' (full access)
+//       * Papá (Marvin): 'mcardenasing@gmail.com'   -> role 'papa' (scoped access)
+//
+// Collection: events
+// Document ID: {eventId}
+// Fields:
+//   - id: number | string (required, immutable on update, string 1..128)
+//   - title: string (required, 1..200, immutable for Papá)
+//   - cat: string (required, 1..64, immutable for Papá)
+//   - date: string (required, 10 chars YYYY-MM-DD, immutable for Papá)
+//   - start: string (required, 5 chars HH:MM, immutable for Papá)
+//   - end: string (required, 5 chars HH:MM, immutable for Papá)
+//   - routines: map (required, exact boolean keys: dientes, comida, siesta, bano, tareas, meds)
+//   - foodDetail: string (required, 0..1000)
+//   - napDetail: string (required, 0..500)
+//   - notes: string (required, 0..3000)
+//   - updatedBy: string (required, 0..120)
+//   - updatedAt: string (required, 0..64)
+//
+// Collection: expenses
+// Document ID: {expenseId}
+// Fields:
+//   - id: number | string (required, immutable on update, string 1..128)
+//   - who: string (required, 'Mamá' | 'Marvin'; must be 'Marvin' for Papá)
+//   - createdByEmail: string (required, allowlisted email; immutable & must match Papá for Papá)
+//   - amount: number (required, > 0 and <= 1000000000 CLP)
+//   - date: string (required, 10 chars YYYY-MM-DD)
+//   - desc: string (required, 1..300)
+//   - cat: string (required, 1..80)
+//   - img: string (required, '' or base64 jpeg/png/webp data URL, <= 900000 chars)
+//   - updatedAt: string (required, 0..64)
+//
+// Document: meta/categories
+// Fields:
+//   - events: list (required, size <= 50)
+//   - expenses: list (required, size <= 50)
+//   - updatedAt: string (required, 0..64)
+//
+// Document: private_vault/incidents
+// Fields (AES-GCM-256 encrypted vault, exclusively Mamá):
+//   - version: int (required, 1..10)
+//   - alg: string (required, 1..64)
+//   - salt: string (required, 0..128)
+//   - iv: string (required, 0..128)
+//   - ciphertext: string (required, 0..900000)
+//   - updatedAt: string (required, 0..64)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions — Authentication & Authorization
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null &&
+             request.auth.token.email is string &&
+             request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isMama() {
+      return isAuthenticated() && authEmail() == 'mariamaguiar23@gmail.com';
+    }
+
+    function isPapa() {
+      return isAuthenticated() && authEmail() == 'mcardenasing@gmail.com';
+    }
+
+    function isAuthorized() {
+      return isMama() || isPapa();
+    }
+
+    // ===============================================================
+    // Helper Functions — Schema & Primitive Validators
+    // ===============================================================
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    function isValidId(val) {
+      return (val is number) ||
+             (val is string && val.size() >= 1 && val.size() <= 128);
+    }
+
+    function isValidDateYMD(val) {
+      return val is string &&
+             val.size() == 10 &&
+             val.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$');
+    }
+
+    function isValidTimeHM(val) {
+      return val is string &&
+             val.size() == 5 &&
+             val.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidReceiptImg(img) {
+      return img is string &&
+             img.size() <= 900000 &&
+             (img == '' ||
+              (img.size() > 23 && img[0:23] == 'data:image/jpeg;base64,') ||
+              (img.size() > 22 && img[0:22] == 'data:image/png;base64,') ||
+              (img.size() > 23 && img[0:23] == 'data:image/webp;base64,'));
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidRoutines(routines) {
+      return routines is map &&
+             routines.keys().hasOnly(['dientes', 'comida', 'siesta', 'bano', 'tareas', 'meds']) &&
+             routines.keys().hasAll(['dientes', 'comida', 'siesta', 'bano', 'tareas', 'meds']) &&
+             routines.dientes is bool &&
+             routines.comida is bool &&
+             routines.siesta is bool &&
+             routines.bano is bool &&
+             routines.tareas is bool &&
+             routines.meds is bool;
+    }
+
+    function isValidEvent(data) {
+      let allowedFields = [
+        'id', 'title', 'cat', 'date', 'start', 'end',
+        'routines', 'foodDetail', 'napDetail', 'notes',
+        'updatedBy', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidId(data.id) &&
+             isValidString(data.title, 1, 200) &&
+             isValidString(data.cat, 1, 64) &&
+             isValidDateYMD(data.date) &&
+             isValidTimeHM(data.start) &&
+             isValidTimeHM(data.end) &&
+             isValidRoutines(data.routines) &&
+             isValidString(data.foodDetail, 0, 1000) &&
+             isValidString(data.napDetail, 0, 500) &&
+             isValidString(data.notes, 0, 3000) &&
+             isValidString(data.updatedBy, 0, 120) &&
+             isValidString(data.updatedAt, 0, 64);
+    }
+
+    function isValidPapaEventUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'routines', 'foodDetail', 'napDetail', 'notes', 'updatedBy', 'updatedAt'
+             ]) &&
+             areImmutableFieldsUnchanged(['id', 'title', 'cat', 'date', 'start', 'end']);
+    }
+
+    function isValidExpense(data) {
+      let allowedFields = [
+        'id', 'who', 'createdByEmail', 'amount', 'date',
+        'desc', 'cat', 'img', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidId(data.id) &&
+             data.who in ['Mamá', 'Marvin'] &&
+             data.createdByEmail in ['mariamaguiar23@gmail.com', 'mcardenasing@gmail.com'] &&
+             data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
+             isValidDateYMD(data.date) &&
+             isValidString(data.desc, 1, 300) &&
+             isValidString(data.cat, 1, 80) &&
+             isValidReceiptImg(data.img) &&
+             isValidString(data.updatedAt, 0, 64);
+    }
+
+    function isValidCategoriesDoc(data) {
+      let allowedFields = ['events', 'expenses', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidList(data.events, 50) &&
+             isValidList(data.expenses, 50) &&
+             isValidString(data.updatedAt, 0, 64);
+    }
+
+    function isValidIncidentsVault(data) {
+      let allowedFields = ['version', 'alg', 'salt', 'iv', 'ciphertext', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             data.version is int && data.version >= 1 && data.version <= 10 &&
+             isValidString(data.alg, 1, 64) &&
+             isValidString(data.salt, 0, 128) &&
+             isValidString(data.iv, 0, 128) &&
+             isValidString(data.ciphertext, 0, 900000) &&
+             isValidString(data.updatedAt, 0, 64);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Calendar events & daily routines
+    match /events/{eventId} {
+      allow read: if isAuthorized();
+
+      allow create: if isMama() &&
+                       isValidEvent(request.resource.data);
+
+      allow update: if isValidEvent(request.resource.data) &&
+                       request.resource.data.id == resource.data.id &&
+                       (
+                         isMama() ||
+                         (isPapa() && isValidPapaEventUpdate())
+                       );
+
+      allow delete: if isMama();
+    }
+
+    // 2. Expenses & receipt photos (CLP)
+    match /expenses/{expenseId} {
+      allow read: if isAuthorized();
+
+      allow create: if isValidExpense(request.resource.data) &&
+                       (
+                         (isMama() &&
+                          request.resource.data.createdByEmail == 'mariamaguiar23@gmail.com') ||
+                         (isPapa() &&
+                          request.resource.data.who == 'Marvin' &&
+                          request.resource.data.createdByEmail == 'mcardenasing@gmail.com')
+                       );
+
+      allow update: if isValidExpense(request.resource.data) &&
+                       request.resource.data.id == resource.data.id &&
+                       (
+                         isMama() ||
+                         (isPapa() &&
+                          resource.data.createdByEmail == 'mcardenasing@gmail.com' &&
+                          request.resource.data.createdByEmail == 'mcardenasing@gmail.com' &&
+                          request.resource.data.who == 'Marvin')
+                       );
+
+      allow delete: if isMama() ||
+                       (isPapa() && resource.data.createdByEmail == 'mcardenasing@gmail.com');
+    }
+
+    // 3. Dynamic category catalogs (Calendar & Expenses)
+    match /meta/categories {
+      allow read: if isAuthorized();
+      allow create, update: if isMama() && isValidCategoriesDoc(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 4. Private encrypted incidents vault (Mamá ONLY — zero access for Papá)
+    match /private_vault/incidents {
+      allow read: if isMama();
+      allow create, update: if isMama() && isValidIncidentsVault(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny — Block all unmatched collections and subcollections
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -8,6 +8,8 @@
   const Incidents = window.ChrisIncidents;
   const Exporter = window.ChrisExport;
   const Storage = window.ChrisStorage;
+  const FirebaseStore = window.ChrisFirebase;
+  const FIREBASE_CONFIG = window.CHRIS_FIREBASE_CONFIG;
 
   const KEYS = {
     THEME: 'chris_theme',
@@ -37,21 +39,15 @@
   let syncInFlight = false;
   let detailHasUnsyncedChanges = false;
   let activeCategoryCrudKind = 'events'; // 'events' | 'expenses'
+  let unsubscribeFirestore = null;
+  let firestoreReady = false;
+  let firestoreOnline = false;
+  const dirtyDetailEventIds = new Set();
   const syncQueues = {
     events: { inFlight: false, queued: false },
     expenses: { inFlight: false, queued: false }
   };
 
-  const shas = {
-    events: null,
-    expenses: null,
-    incidents: null,
-    config: null,
-    categories: null
-  };
-
-  let pinsStore = Storage.safeReadLocal(KEYS.PINS, {});
-  let ghConfig = { ...Storage.DEFAULT_CONFIG, ...(Storage.safeReadLocal(KEYS.GH_CONFIG, {}) || {}) };
   let appData = loadInitialCache();
 
   function loadInitialCache() {
@@ -228,26 +224,8 @@
   }
 
   // =========================================================================
-  // AUTENTICACIÓN (Correo autorizado + PIN PBKDF2)
+  // AUTENTICACIÓN (Firebase Auth · Google Sign-In con Allowlist)
   // =========================================================================
-  function updateAuthFormForEmail() {
-    const emailInput = document.getElementById('auth-email');
-    const confirmGroup = document.getElementById('auth-pin-confirm-group');
-    const confirmInput = document.getElementById('auth-pin-confirm');
-    const modeBadge = document.getElementById('auth-pin-mode-badge');
-    const submitText = document.getElementById('auth-submit-text');
-    const pinLabel = document.getElementById('auth-pin-label');
-
-    const user = Auth.getAuthorizedUser(emailInput.value);
-    const needsSetup = Boolean(user && !pinsStore[user.email]);
-
-    confirmGroup.classList.toggle('hidden', !needsSetup);
-    modeBadge.classList.toggle('hidden', !needsSetup);
-    confirmInput.required = needsSetup;
-    pinLabel.textContent = needsSetup ? 'Crea tu PIN personal (4 a 12 dígitos)' : 'PIN personal (4 a 12 dígitos)';
-    submitText.textContent = needsSetup ? 'Crear PIN e ingresar' : 'Ingresar';
-  }
-
   function showAuthError(msg) {
     const el = document.getElementById('auth-error');
     if (!msg) {
@@ -260,55 +238,75 @@
     announceSR(msg);
   }
 
-  async function handleAuthSubmit(e) {
-    e.preventDefault();
+  function setAuthLoading(isLoading) {
+    const btn = document.getElementById('btn-google-signin');
+    const txt = document.getElementById('google-signin-text');
+    const loadingEl = document.getElementById('auth-status-loading');
+    if (btn) btn.disabled = isLoading;
+    if (txt) txt.textContent = isLoading ? 'Conectando con Google...' : 'Iniciar sesión con Google';
+    if (loadingEl) loadingEl.classList.toggle('hidden', !isLoading);
+  }
+
+  async function handleGoogleSignInClick() {
     showAuthError('');
+    if (window.location.protocol === 'file:') {
+      showAuthError('El inicio de sesión con Google requiere abrir la app vía HTTPS (GitHub Pages) o http://localhost.');
+      return;
+    }
+    if (!firestoreReady) {
+      showAuthError('Firebase aún está inicializando. Intenta en un segundo.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      await FirebaseStore.signInWithGoogle();
+    } catch (err) {
+      setAuthLoading(false);
+      if (err && err.code === 'auth/popup-closed-by-user') {
+        showAuthError('Inicio de sesión cancelado.');
+        return;
+      }
+      if (err && err.code === 'auth/unauthorized-domain') {
+        showAuthError('Dominio no autorizado en Firebase Auth. Abre la app desde la URL oficial de GitHub Pages.');
+        return;
+      }
+      showAuthError(err?.message || 'No fue posible iniciar sesión con Google.');
+    }
+  }
 
-    const emailVal = document.getElementById('auth-email').value;
-    const pinVal = document.getElementById('auth-pin').value.trim();
-    const pinConfirmVal = document.getElementById('auth-pin-confirm').value.trim();
-
-    const user = Auth.getAuthorizedUser(emailVal);
-    if (!user) {
-      showAuthError('Acceso denegado. Este correo no está autorizado para Seguimiento Chris.');
+  async function handleFirebaseUserChange(fbUser) {
+    setAuthLoading(false);
+    if (!fbUser) {
+      cleanupSessionState();
       return;
     }
 
-    const pinCheck = Auth.validatePinFormat(pinVal);
-    if (!pinCheck.valid) {
-      showAuthError(pinCheck.error);
+    const email = Auth.normalizeEmail(fbUser.email || '');
+    const authorized = Auth.getAuthorizedUser(email);
+    if (!authorized || !fbUser.emailVerified) {
+      await FirebaseStore.signOut().catch(() => {});
+      cleanupSessionState();
+      showAuthError(`Acceso denegado: la cuenta "${email || 'desconocida'}" no está autorizada para Seguimiento Chris.`);
       return;
     }
 
-    const existingRecord = pinsStore[user.email];
-    if (!existingRecord) {
-      if (pinVal !== pinConfirmVal) {
-        showAuthError('Los PIN ingresados no coinciden. Verifica ambos campos.');
-        return;
-      }
-      const hashed = await Auth.hashPin(pinVal);
-      pinsStore[user.email] = hashed;
-      Storage.safeWriteLocal(KEYS.PINS, pinsStore);
-      if (Storage.isGitHubConfigReady(ghConfig)) {
-        syncConfigToGitHub().catch(() => {});
-      }
-      showToast('PIN personal creado y protegido correctamente.', 'success');
-    } else {
-      const ok = await Auth.verifyPin(pinVal, existingRecord);
-      if (!ok) {
-        showAuthError('PIN incorrecto. Intenta nuevamente.');
-        return;
-      }
-    }
+    const saved = Storage.safeReadLocal(KEYS.SESSION, null);
+    const preferredView = (saved && saved.email === authorized.email && saved.activeView)
+      ? saved.activeView
+      : (authorized.role === 'mama' ? 'mama' : 'papa');
 
-    session = Auth.createSession(user.email);
+    session = Auth.switchSessionView(Auth.createSession(authorized.email), preferredView);
     Storage.safeWriteLocal(KEYS.SESSION, session);
-    document.getElementById('auth-pin').value = '';
-    document.getElementById('auth-pin-confirm').value = '';
+    showAuthError('');
     enterAuthenticatedApp();
   }
 
-  function logout() {
+  function cleanupSessionState() {
+    if (typeof unsubscribeFirestore === 'function') {
+      unsubscribeFirestore();
+      unsubscribeFirestore = null;
+    }
+    firestoreOnline = false;
     session = null;
     vaultPassphrase = '';
     unlockedIncidents = null;
@@ -316,10 +314,12 @@
     Storage.safeRemoveLocal(KEYS.SESSION);
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('auth-screen').classList.remove('hidden');
-    document.getElementById('auth-pin').value = '';
-    document.getElementById('auth-pin-confirm').value = '';
-    showAuthError('');
-    updateAuthFormForEmail();
+    updateSyncBadge();
+  }
+
+  async function logout() {
+    await FirebaseStore.signOut().catch(() => {});
+    cleanupSessionState();
     showToast('Sesión cerrada de forma segura.');
   }
 
@@ -329,10 +329,7 @@
     applyPermissionsToUI();
     showTab(activeTab);
     renderAll();
-    updateSyncBadge();
-    if (Storage.isGitHubConfigReady(ghConfig)) {
-      pullFromGitHub(true);
-    }
+    startFirestoreSubscriptions();
   }
 
   // =========================================================================
@@ -361,7 +358,6 @@
     document.getElementById('btn-new-ev').classList.toggle('hidden', !perms.canManageEvents);
     document.getElementById('btn-exp-cal').classList.toggle('hidden', !perms.canExportCalendar);
     document.getElementById('tab-inc').classList.toggle('hidden', !perms.canAccessIncidents);
-    document.getElementById('settings-pins-section').classList.toggle('hidden', !perms.canResetPins);
     document.getElementById('btn-manage-ev-cats').classList.toggle('hidden', !perms.canManageCategories);
     document.getElementById('ev-cat-hint').classList.toggle('hidden', !perms.canManageCategories);
     document.getElementById('btn-manage-gas-cats').classList.toggle('hidden', !perms.canManageCategories);
@@ -647,9 +643,9 @@
       resetCategoryForm();
       renderCategoriesCrudList();
       renderAll();
-      syncCategoriesToGitHub().catch(() => {});
+      persistCategoriesToFireDB();
       if (expensesChanged) {
-        syncCollectionQuiet('expenses');
+        persistModifiedExpensesToFireDB(appData.expenses);
       }
     } catch (err) {
       errEl.textContent = err.message || 'No fue posible guardar la categoría.';
@@ -695,9 +691,13 @@
           ? `Categoría "${cat.label}" eliminada (${reassigned} reasignado/s a "Otro").`
           : `Categoría "${cat.label}" eliminada.`
       );
-      syncCategoriesToGitHub().catch(() => {});
+      persistCategoriesToFireDB();
       if (reassigned > 0) {
-        syncCollectionQuiet(isEvents ? 'events' : 'expenses');
+        if (isEvents) {
+          persistModifiedEventsToFireDB(appData.events.filter((e) => e.cat === 'otro'));
+        } else {
+          persistModifiedExpensesToFireDB(appData.expenses.filter((g) => g.cat === 'Otro'));
+        }
       }
     } catch (err) {
       showToast(err.message || 'No se pudo eliminar la categoría.', 'error');
@@ -870,7 +870,7 @@
     appData.events[idx] = Events.toggleEventRoutine(appData.events[idx], routineKey, getActorLabel());
     saveCache(true);
     renderEvents();
-    syncCollectionQuiet('events');
+    persistRoutinePatchToFireDB(appData.events[idx]);
   }
 
   function handleDetailInput(eventId, field, value, savedTagEl) {
@@ -881,13 +881,19 @@
       savedTagEl.textContent = `✓ Guardado (${appData.events[idx].updatedBy})`;
     }
     detailHasUnsyncedChanges = true;
+    dirtyDetailEventIds.add(eventId);
     saveCache(true);
   }
 
   function handleDetailBlur() {
     if (!detailHasUnsyncedChanges) return;
     detailHasUnsyncedChanges = false;
-    syncCollectionQuiet('events');
+    const idsToFlush = [...dirtyDetailEventIds];
+    dirtyDetailEventIds.clear();
+    idsToFlush.forEach((evId) => {
+      const ev = appData.events.find((e) => e.id === evId);
+      if (ev) persistRoutinePatchToFireDB(ev);
+    });
   }
 
   function renderPreservingFocus(renderFn) {
@@ -1020,6 +1026,7 @@
       return;
     }
 
+    let savedEvents = [];
     if (editId) {
       const idx = appData.events.findIndex((ev) => String(ev.id) === editId);
       if (idx !== -1) {
@@ -1032,11 +1039,13 @@
           end: payload.end,
           updatedAt: new Date().toISOString()
         };
+        savedEvents = [appData.events[idx]];
       }
       showToast('Actividad actualizada.', 'success');
     } else {
       const created = Events.createEventsFromInput(payload, new Date(), Date.now(), appData.categories.events);
       appData.events = Events.sortEvents([...appData.events, ...created]);
+      savedEvents = created;
       showToast(
         created.length > 1 ? `${created.length} actividades periódicas agregadas.` : 'Actividad agregada al calendario.',
         'success'
@@ -1046,7 +1055,7 @@
     saveCache(true);
     document.getElementById('dialog-event').close();
     renderEvents();
-    syncCollectionQuiet('events');
+    persistModifiedEventsToFireDB(savedEvents);
   }
 
   async function deleteEvent(ev) {
@@ -1055,11 +1064,10 @@
     const confirmed = await askConfirm('Eliminar actividad', `¿Eliminar "${ev.title}" del ${ev.date}?`);
     if (!confirmed) return;
     appData.events = appData.events.filter((x) => x.id !== ev.id);
-    appData.deletedEventIds.push(ev.id);
     saveCache(true);
     renderEvents();
     showToast('Actividad eliminada.');
-    syncCollectionQuiet('events');
+    runFireWrite(() => FirebaseStore.deleteEvent(ev.id));
   }
 
   async function copySummary() {
@@ -1182,7 +1190,7 @@
         g.updatedAt = new Date().toISOString();
         saveCache(true);
         renderExpenses();
-        syncCollectionQuiet('expenses');
+        runFireWrite(() => FirebaseStore.saveExpense(g));
       });
       body.appendChild(catSelect);
 
@@ -1346,6 +1354,7 @@
       return;
     }
 
+    let savedExpense = null;
     if (editId) {
       const idx = appData.expenses.findIndex((g) => String(g.id) === editId);
       if (idx !== -1 && Expenses.canModifyExpense(session, appData.expenses[idx])) {
@@ -1360,18 +1369,22 @@
           img: currentReceiptDataUrl,
           updatedAt: new Date().toISOString()
         };
+        savedExpense = appData.expenses[idx];
         showToast('Boleta actualizada.', 'success');
       }
     } else {
       const created = Expenses.createExpense(payload, session, new Date(), Date.now(), appData.categories.expenses);
       appData.expenses.unshift(created);
+      savedExpense = created;
       showToast('Boleta registrada correctamente.', 'success');
     }
 
     saveCache(true);
     document.getElementById('dialog-expense').close();
     renderExpenses();
-    syncCollectionQuiet('expenses');
+    if (savedExpense) {
+      runFireWrite(() => FirebaseStore.saveExpense(savedExpense));
+    }
   }
 
   async function deleteExpense(g) {
@@ -1385,11 +1398,10 @@
     );
     if (!confirmed) return;
     appData.expenses = appData.expenses.filter((x) => x.id !== g.id);
-    appData.deletedExpenseIds.push(g.id);
     saveCache(true);
     renderExpenses();
     showToast('Boleta eliminada.');
-    syncCollectionQuiet('expenses');
+    runFireWrite(() => FirebaseStore.deleteExpense(g.id));
   }
 
   // =========================================================================
@@ -1552,9 +1564,7 @@
     if (!Incidents.hasIncidentsAccess(session) || !vaultPassphrase) return;
     appData.incidentsEncrypted = await Incidents.encryptIncidents(unlockedIncidents, vaultPassphrase);
     saveCache(true);
-    if (Storage.isGitHubConfigReady(ghConfig)) {
-      syncIncidentsToGitHub().catch(() => {});
-    }
+    runFireWrite(() => FirebaseStore.saveIncidentsVault(appData.incidentsEncrypted));
   }
 
   async function handleSaveIncident(e) {
@@ -1614,7 +1624,7 @@
   }
 
   // =========================================================================
-  // SINCRONIZACIÓN CON GITHUB (repositorio privado seguimiento-chris-datos)
+  // SINCRONIZACIÓN EN TIEMPO REAL CON CLOUD FIRESTORE (FireDB)
   // =========================================================================
   function updateSyncBadge(statusOverride = null) {
     const dot = document.getElementById('sync-dot');
@@ -1623,268 +1633,128 @@
 
     if (statusOverride === 'syncing') {
       dot.style.background = 'var(--accent-color)';
-      txt.textContent = 'Sincronizando...';
+      txt.textContent = 'Guardando en FireDB...';
       return;
     }
-    if (!Storage.isGitHubConfigReady(ghConfig)) {
+    if (!firestoreReady || !session) {
       dot.style.background = 'var(--warning-color)';
-      txt.textContent = 'Modo local';
+      txt.textContent = 'Conectando FireDB...';
       return;
     }
-    if (appData.pendingSync) {
+    if (appData.pendingSync || !firestoreOnline) {
       dot.style.background = 'var(--warning-color)';
-      txt.textContent = 'Pendiente de sincronizar';
+      txt.textContent = 'Sin conexión (caché local)';
       return;
     }
     dot.style.background = 'var(--success-color)';
-    txt.textContent = 'Sincronizado en GitHub';
+    txt.textContent = 'FireDB conectado';
   }
 
-  async function pullFromGitHub(silent = false) {
-    if (!Storage.isGitHubConfigReady(ghConfig) || syncInFlight) return;
-    syncInFlight = true;
+  async function runFireWrite(taskFn) {
+    if (!firestoreReady || !session) return;
+    syncQueues.events.inFlight = true;
     updateSyncBadge('syncing');
-
     try {
-      const [evRes, expRes, cfgRes, catRes] = await Promise.all([
-        Storage.readGitHubJsonFile(ghConfig, 'data/events.json'),
-        Storage.readGitHubJsonFile(ghConfig, 'data/expenses.json'),
-        Storage.readGitHubJsonFile(ghConfig, 'data/config.json'),
-        Storage.readGitHubJsonFile(ghConfig, 'data/categories.json')
-      ]);
-
-      if (evRes) {
-        shas.events = evRes.sha;
-        if (Array.isArray(evRes.data)) {
-          appData.events = Events.sortEvents(
-            Storage.mergeByIdAndTimestamp(evRes.data, appData.events, appData.deletedEventIds)
-          );
-        }
-      }
-      if (expRes) {
-        shas.expenses = expRes.sha;
-        if (Array.isArray(expRes.data)) {
-          appData.expenses = Storage.mergeByIdAndTimestamp(expRes.data, appData.expenses, appData.deletedExpenseIds);
-        }
-      }
-      if (cfgRes) {
-        shas.config = cfgRes.sha;
-        if (cfgRes.data && cfgRes.data.pins && typeof cfgRes.data.pins === 'object') {
-          pinsStore = { ...cfgRes.data.pins, ...pinsStore };
-          Storage.safeWriteLocal(KEYS.PINS, pinsStore);
-          updateAuthFormForEmail();
-        }
-      }
-      if (catRes) {
-        shas.categories = catRes.sha;
-        if (catRes.data && (Array.isArray(catRes.data.events) || Array.isArray(catRes.data.expenses))) {
-          appData.categories = Categories.normalizeCategoriesData(catRes.data);
-          populateAllCategorySelects();
-        }
-      }
-
-      if (session && Incidents.hasIncidentsAccess(session)) {
-        const incRes = await Storage.readGitHubJsonFile(ghConfig, 'data/incidents.enc.json');
-        if (incRes) {
-          shas.incidents = incRes.sha;
-          if (incRes.data && incRes.data.ciphertext) {
-            appData.incidentsEncrypted = incRes.data;
-          }
-        }
-      }
-
+      await taskFn();
+      firestoreOnline = true;
       appData.pendingSync = false;
       saveCache(false);
-      renderPreservingFocus(renderAll);
-      if (!silent) showToast('Datos sincronizados desde GitHub.', 'success');
     } catch (err) {
       appData.pendingSync = true;
       saveCache(true);
-      if (!silent) showToast(`Sin sincronización GitHub: ${err.message}`, 'error');
+      showToast(err?.message || 'Error al guardar en FireDB (respaldado localmente).', 'error');
     } finally {
-      syncInFlight = false;
+      syncQueues.events.inFlight = false;
       updateSyncBadge();
     }
   }
 
-  async function syncCollectionQuiet(kind) {
-    if (!Storage.isGitHubConfigReady(ghConfig)) return;
-    const queue = syncQueues[kind];
-    if (!queue) return;
-    if (queue.inFlight) {
-      queue.queued = true;
-      return;
-    }
+  function persistRoutinePatchToFireDB(ev) {
+    runFireWrite(() => FirebaseStore.patchEventRoutines(ev));
+  }
 
-    queue.inFlight = true;
-    queue.queued = false;
+  function persistModifiedEventsToFireDB(list) {
+    if (!Array.isArray(list) || !list.length) return;
+    runFireWrite(async () => {
+      for (const ev of list) {
+        await FirebaseStore.saveEvent(ev);
+      }
+    });
+  }
+
+  function persistModifiedExpensesToFireDB(list) {
+    if (!Array.isArray(list) || !list.length) return;
+    runFireWrite(async () => {
+      for (const g of list) {
+        await FirebaseStore.saveExpense(g);
+      }
+    });
+  }
+
+  function persistCategoriesToFireDB() {
+    runFireWrite(() => FirebaseStore.saveCategories(appData.categories));
+  }
+
+  function startFirestoreSubscriptions() {
+    if (!firestoreReady || !session) return;
+    if (typeof unsubscribeFirestore === 'function') {
+      unsubscribeFirestore();
+      unsubscribeFirestore = null;
+    }
     updateSyncBadge('syncing');
 
-    try {
-      let mergedRemote = false;
-      let hasNewerLocal = false;
-
-      if (kind === 'events') {
-        const deletedSnapshot = [...appData.deletedEventIds];
-        const res = await Storage.syncCollectionWithRetry({
-          config: ghConfig,
-          path: 'data/events.json',
-          localItems: appData.events,
-          deletedIds: deletedSnapshot,
-          expectedSha: shas.events,
-          message: `Actualización calendario (${getActorLabel()})`
-        });
-        const deletedSet = new Set(deletedSnapshot.map(String));
-        appData.deletedEventIds = appData.deletedEventIds.filter((id) => !deletedSet.has(String(id)));
-        const reconciled = Storage.reconcileAfterSync(appData.events, res.items, appData.deletedEventIds);
-        appData.events = Events.sortEvents(reconciled.items);
-        shas.events = res.sha;
-        mergedRemote = Boolean(res.merged);
-        hasNewerLocal = reconciled.hasNewerLocalChanges;
-      } else if (kind === 'expenses') {
-        const deletedSnapshot = [...appData.deletedExpenseIds];
-        const res = await Storage.syncCollectionWithRetry({
-          config: ghConfig,
-          path: 'data/expenses.json',
-          localItems: appData.expenses,
-          deletedIds: deletedSnapshot,
-          expectedSha: shas.expenses,
-          message: `Actualización boletas (${getActorLabel()})`
-        });
-        const deletedSet = new Set(deletedSnapshot.map(String));
-        appData.deletedExpenseIds = appData.deletedExpenseIds.filter((id) => !deletedSet.has(String(id)));
-        const reconciled = Storage.reconcileAfterSync(appData.expenses, res.items, appData.deletedExpenseIds);
-        appData.expenses = reconciled.items;
-        shas.expenses = res.sha;
-        mergedRemote = Boolean(res.merged);
-        hasNewerLocal = reconciled.hasNewerLocalChanges;
-      }
-
-      if (hasNewerLocal) {
-        queue.queued = true;
-        saveCache(true);
-      } else {
+    unsubscribeFirestore = FirebaseStore.subscribeAll({
+      isMama: session.role === 'mama',
+      onEvents: (remoteEvents) => {
+        firestoreOnline = true;
+        if (dirtyDetailEventIds.size > 0) {
+          const reconciled = Storage.reconcileAfterSync(appData.events, remoteEvents, []);
+          appData.events = Events.sortEvents(reconciled.items);
+        } else {
+          appData.events = Events.sortEvents(remoteEvents);
+        }
         appData.pendingSync = false;
         saveCache(false);
+        renderPreservingFocus(renderEvents);
+      },
+      onExpenses: (remoteExpenses) => {
+        firestoreOnline = true;
+        appData.expenses = remoteExpenses;
+        appData.pendingSync = false;
+        saveCache(false);
+        renderPreservingFocus(renderExpenses);
+      },
+      onCategories: (remoteCats) => {
+        firestoreOnline = true;
+        if (remoteCats) {
+          appData.categories = Categories.normalizeCategoriesData(remoteCats);
+          populateAllCategorySelects();
+          saveCache(false);
+          renderPreservingFocus(renderAll);
+        }
+      },
+      onVault: (remoteVault) => {
+        firestoreOnline = true;
+        if (remoteVault && remoteVault.ciphertext) {
+          appData.incidentsEncrypted = remoteVault;
+          saveCache(false);
+          if (activeTab === 'inc') renderIncidentsPanel();
+        }
+      },
+      onError: (_col, err) => {
+        if (err && err.code === 'permission-denied') {
+          showToast('Permiso denegado por reglas de FireDB para esta operación.', 'error');
+        }
+        updateSyncBadge();
       }
-
-      // Solo re-renderizar si hubo fusión remota real; evita destruir el DOM y perder el foco al escribir
-      if (mergedRemote) {
-        renderPreservingFocus(renderAll);
-      }
-    } catch (_err) {
-      appData.pendingSync = true;
-      saveCache(true);
-    } finally {
-      queue.inFlight = false;
-      updateSyncBadge();
-      if (queue.queued) {
-        queue.queued = false;
-        syncCollectionQuiet(kind);
-      }
-    }
-  }
-
-  async function syncIncidentsToGitHub() {
-    if (!Storage.isGitHubConfigReady(ghConfig) || !appData.incidentsEncrypted) return;
-    const remote = await Storage.readGitHubJsonFile(ghConfig, 'data/incidents.enc.json');
-    const currentSha = remote ? remote.sha : shas.incidents;
-    const res = await Storage.writeGitHubJsonFile(
-      ghConfig,
-      'data/incidents.enc.json',
-      appData.incidentsEncrypted,
-      'Actualización incidencias cifradas (Mamá)',
-      currentSha
-    );
-    shas.incidents = res.sha;
-    appData.pendingSync = false;
-    saveCache(false);
-  }
-
-  async function syncConfigToGitHub() {
-    if (!Storage.isGitHubConfigReady(ghConfig)) return;
-    const remote = await Storage.readGitHubJsonFile(ghConfig, 'data/config.json');
-    const currentSha = remote ? remote.sha : shas.config;
-    const res = await Storage.writeGitHubJsonFile(
-      ghConfig,
-      'data/config.json',
-      { pins: pinsStore, updatedAt: new Date().toISOString() },
-      'Actualización configuración de perfiles',
-      currentSha
-    );
-    shas.config = res.sha;
-  }
-
-  async function syncCategoriesToGitHub() {
-    if (!Storage.isGitHubConfigReady(ghConfig)) return;
-    updateSyncBadge('syncing');
-    try {
-      const remote = await Storage.readGitHubJsonFile(ghConfig, 'data/categories.json');
-      const currentSha = remote ? remote.sha : shas.categories;
-      const res = await Storage.writeGitHubJsonFile(
-        ghConfig,
-        'data/categories.json',
-        {
-          events: appData.categories.events,
-          expenses: appData.categories.expenses,
-          updatedAt: new Date().toISOString()
-        },
-        'Actualización catálogo de categorías (Mamá)',
-        currentSha
-      );
-      shas.categories = res.sha;
-      appData.pendingSync = false;
-      saveCache(false);
-    } catch (_err) {
-      appData.pendingSync = true;
-      saveCache(true);
-    } finally {
-      updateSyncBadge();
-    }
-  }
-
-  async function syncAllNow() {
-    if (!Storage.isGitHubConfigReady(ghConfig)) {
-      openSettingsModal();
-      return;
-    }
-    await pullFromGitHub(false);
-    await syncCollectionQuiet('events');
-    await syncCollectionQuiet('expenses');
-    if (session && Auth.getPermissions(session).canManageCategories) {
-      await syncCategoriesToGitHub().catch(() => {});
-    }
-    if (session && Incidents.hasIncidentsAccess(session) && appData.incidentsEncrypted) {
-      await syncIncidentsToGitHub().catch(() => {});
-    }
+    });
   }
 
   // =========================================================================
-  // CONFIGURACIÓN, RESPALDO JSON Y RESETEO DE PIN
+  // CONFIGURACIÓN, MIGRACIÓN A FIREDB Y RESPALDO JSON
   // =========================================================================
-  function updateTokenHint() {
-    const hint = document.getElementById('gh-token-hint');
-    const raw = document.getElementById('gh-token').value;
-    const clean = Storage.sanitizeToken(raw);
-    const fmt = Storage.detectTokenFormat(clean);
-    if (!clean) {
-      hint.textContent = '';
-      return;
-    }
-    if (fmt === 'fine-grained') {
-      hint.textContent = `✓ Formato Fine-Grained detectado (${clean.length} caracteres).`;
-      hint.style.color = 'var(--success-color)';
-    } else if (fmt === 'classic') {
-      hint.textContent = `✓ Formato Classic PAT detectado (${clean.length} caracteres).`;
-      hint.style.color = 'var(--success-color)';
-    } else {
-      hint.textContent = `⚠️ El texto pegado (${clean.length} car.) no comienza con "github_pat_" ni "ghp_". Verifica que no sea tu contraseña o PIN autocompletado.`;
-      hint.style.color = 'var(--warning-color)';
-    }
-  }
-
-  function showGhStatus(message, isError = false) {
-    const el = document.getElementById('gh-status-msg');
+  function showFbStatus(message, isError = false) {
+    const el = document.getElementById('fb-status-msg');
     if (!message) {
       el.classList.add('hidden');
       el.textContent = '';
@@ -1897,54 +1767,34 @@
   }
 
   function openSettingsModal() {
-    document.getElementById('gh-owner').value = ghConfig.owner || 'AndresAguiarMarmol';
-    document.getElementById('gh-repo').value = ghConfig.repo || 'seguimiento-chris-datos';
-    document.getElementById('gh-branch').value = ghConfig.branch || 'main';
-    const tokenInput = document.getElementById('gh-token');
-    tokenInput.type = 'password';
-    tokenInput.value = ghConfig.token || '';
-    showGhStatus('');
-    updateTokenHint();
-    const perms = Auth.getPermissions(session);
+    document.getElementById('fb-project-label').textContent = FIREBASE_CONFIG?.projectId || 'seguimiento-chris-app';
+    document.getElementById('fb-user-email-label').textContent = session ? session.email : '—';
+    const badge = document.getElementById('fb-settings-badge');
+    badge.textContent = firestoreOnline ? 'FireDB Conectado' : 'Modo Caché Local';
+    badge.className = `cat-badge ${firestoreOnline ? 'cat-color-green' : 'cat-color-amber'}`;
+    showFbStatus('');
     document.getElementById('settings-backup-section').classList.toggle('hidden', !session);
-    document.getElementById('settings-pins-section').classList.toggle('hidden', !perms.canResetPins);
     document.getElementById('dialog-settings').showModal();
   }
 
-  async function handleSaveGhConfig(e) {
-    e.preventDefault();
-    showGhStatus('');
-    const candidate = {
-      owner: document.getElementById('gh-owner').value.trim(),
-      repo: document.getElementById('gh-repo').value.trim(),
-      branch: document.getElementById('gh-branch').value.trim() || 'main',
-      token: Storage.sanitizeToken(document.getElementById('gh-token').value)
-    };
-    document.getElementById('gh-token').value = candidate.token;
-    updateTokenHint();
-
-    if (!Storage.isGitHubConfigReady(candidate)) {
-      ghConfig = candidate;
-      Storage.safeWriteLocal(KEYS.GH_CONFIG, ghConfig);
-      document.getElementById('dialog-settings').close();
-      updateSyncBadge();
-      showToast('Configuración guardada en modo local.');
-      return;
+  async function handleMigrateLocalToFireDB() {
+    if (!session || !firestoreReady) return;
+    showFbStatus('Subiendo registros locales permitidos a Cloud Firestore...', false);
+    try {
+      const res = await FirebaseStore.migrateLocalData({
+        events: appData.events,
+        expenses: appData.expenses,
+        categories: appData.categories,
+        incidentsEncrypted: appData.incidentsEncrypted,
+        isMama: session.role === 'mama',
+        userEmail: session.email
+      });
+      showFbStatus(`✓ ${res.uploaded} registro(s) sincronizados en Cloud Firestore.`, false);
+      showToast(`Migración a FireDB completada (${res.uploaded} registros).`, 'success');
+    } catch (err) {
+      showFbStatus(err?.message || 'Error al migrar datos a FireDB.', true);
+      showToast('Error al subir datos a FireDB.', 'error');
     }
-
-    showGhStatus('Verificando credenciales y permisos en GitHub...', false);
-    const check = await Storage.testGitHubConnection(candidate);
-    if (!check.ok) {
-      showGhStatus(check.message, true);
-      showToast(check.message, 'error');
-      return;
-    }
-
-    ghConfig = candidate;
-    Storage.safeWriteLocal(KEYS.GH_CONFIG, ghConfig);
-    document.getElementById('dialog-settings').close();
-    updateSyncBadge();
-    await pullFromGitHub(false);
   }
 
   function handleExportJsonBackup() {
@@ -1972,7 +1822,7 @@
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       try {
         const parsed = JSON.parse(ev.target.result);
         if (Array.isArray(parsed.events)) {
@@ -1991,30 +1841,23 @@
         }
         saveCache(true);
         renderAll();
-        showToast('Respaldo JSON importado correctamente.', 'success');
+        if (session && firestoreReady) {
+          await FirebaseStore.migrateLocalData({
+            events: appData.events,
+            expenses: appData.expenses,
+            categories: appData.categories,
+            incidentsEncrypted: perms.canAccessIncidents ? appData.incidentsEncrypted : null,
+            isMama: session.role === 'mama',
+            userEmail: session.email
+          });
+        }
+        showToast('Respaldo JSON importado y sincronizado en FireDB.', 'success');
       } catch (_err) {
         showToast('El archivo seleccionado no es un respaldo JSON válido.', 'error');
       }
       e.target.value = '';
     };
     reader.readAsText(file);
-  }
-
-  async function handleResetPin(targetEmail, label) {
-    const perms = Auth.getPermissions(session);
-    if (!perms.canResetPins) return;
-    const ok = await askConfirm(
-      `Restablecer PIN de ${label}`,
-      `Al restablecer el PIN de ${label}, se pedirá crear un nuevo PIN en el próximo inicio de sesión.`,
-      'Restablecer'
-    );
-    if (!ok) return;
-    delete pinsStore[targetEmail];
-    Storage.safeWriteLocal(KEYS.PINS, pinsStore);
-    if (Storage.isGitHubConfigReady(ghConfig)) {
-      await syncConfigToGitHub().catch(() => {});
-    }
-    showToast(`PIN de ${label} restablecido.`, 'success');
   }
 
   function renderAll() {
@@ -2036,14 +1879,11 @@
     document.getElementById('btn-theme-auth').addEventListener('click', toggleTheme);
     document.getElementById('btn-print').addEventListener('click', () => window.print());
     document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
-    document.getElementById('btn-open-gh-from-auth').addEventListener('click', openSettingsModal);
     document.getElementById('btn-logout').addEventListener('click', logout);
-    document.getElementById('btn-sync-status').addEventListener('click', syncAllNow);
+    document.getElementById('btn-sync-status').addEventListener('click', openSettingsModal);
 
-    // Acceso
-    document.getElementById('auth-email').addEventListener('input', updateAuthFormForEmail);
-    document.getElementById('auth-email').addEventListener('blur', updateAuthFormForEmail);
-    document.getElementById('auth-form').addEventListener('submit', handleAuthSubmit);
+    // Acceso Google Sign-In
+    document.getElementById('btn-google-signin').addEventListener('click', handleGoogleSignInClick);
 
     // Cambio de vista (solo Mamá)
     document.getElementById('btn-mode-mama').addEventListener('click', () => handleSwitchView('mama'));
@@ -2126,64 +1966,34 @@
     document.getElementById('search-inc').addEventListener('input', renderIncidentsList);
     document.getElementById('form-incident').addEventListener('submit', handleSaveIncident);
 
-    // Configuración
-    document.getElementById('form-gh-config').addEventListener('submit', handleSaveGhConfig);
-    document.getElementById('gh-token').addEventListener('input', updateTokenHint);
-    document.getElementById('btn-toggle-gh-token').addEventListener('click', () => {
-      const inp = document.getElementById('gh-token');
-      const showing = inp.type === 'text';
-      inp.type = showing ? 'password' : 'text';
-      const btn = document.getElementById('btn-toggle-gh-token');
-      btn.textContent = '';
-      const icon = document.createElement('i');
-      icon.setAttribute('data-lucide', showing ? 'eye' : 'eye-off');
-      icon.className = 'w-4 h-4';
-      btn.appendChild(icon);
-      refreshIcons();
-    });
-    document.getElementById('btn-gh-disconnect').addEventListener('click', () => {
-      ghConfig.token = '';
-      Storage.safeWriteLocal(KEYS.GH_CONFIG, ghConfig);
-      document.getElementById('gh-token').value = '';
-      showGhStatus('');
-      updateTokenHint();
-      updateSyncBadge();
-      showToast('Token desconectado de este dispositivo.');
-    });
+    // Configuración FireDB y Respaldo
+    document.getElementById('btn-migrate-local').addEventListener('click', handleMigrateLocalToFireDB);
     document.getElementById('btn-export-backup').addEventListener('click', handleExportJsonBackup);
     document.getElementById('input-import-backup').addEventListener('change', handleImportJsonBackup);
-    document.getElementById('btn-reset-pin-mama').addEventListener('click', () =>
-      handleResetPin('mariamaguiar23@gmail.com', 'Mamá')
-    );
-    document.getElementById('btn-reset-pin-papa').addEventListener('click', () =>
-      handleResetPin('mcardenasing@gmail.com', 'Marvin')
-    );
 
     // Respaldo de seguridad al cambiar de app o bloquear pantalla en celular
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden' && detailHasUnsyncedChanges) {
-        detailHasUnsyncedChanges = false;
-        syncCollectionQuiet('events');
+        handleDetailBlur();
       }
     });
   }
 
-  function init() {
+  async function init() {
     applyTheme(getEffectiveTheme());
     populateAllCategorySelects();
     bindEvents();
-
-    const savedSession = Storage.safeReadLocal(KEYS.SESSION, null);
-    if (savedSession && Auth.getAuthorizedUser(savedSession.email)) {
-      session = Auth.switchSessionView(
-        Auth.createSession(savedSession.email),
-        savedSession.activeView || (savedSession.role === 'mama' ? 'mama' : 'papa')
-      );
-      enterAuthenticatedApp();
-    } else {
-      updateAuthFormForEmail();
-    }
     refreshIcons();
+
+    setAuthLoading(true);
+    try {
+      await FirebaseStore.init(FIREBASE_CONFIG);
+      firestoreReady = true;
+      FirebaseStore.onAuthChanged(handleFirebaseUserChange);
+    } catch (err) {
+      setAuthLoading(false);
+      showAuthError(err?.message || 'No fue posible conectar con Cloud Firestore.');
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

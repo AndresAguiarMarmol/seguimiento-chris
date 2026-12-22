@@ -67,7 +67,7 @@ test('Spec 003 (RF-34 a RF-41): modal CRUD de categorías, clic derecho (context
   assert.ok(html.includes('id="btn-manage-ev-cats"'));
   assert.ok(html.includes('id="btn-manage-gas-cats"'));
   assert.match(mainJs, /addEventListener\(['"]contextmenu['"]/);
-  assert.match(mainJs, /data\/categories\.json/);
+  assert.match(mainJs, /persistCategoriesToFireDB/);
 });
 
 test('Spec 004 (RF-42 a RF-45): comprobante soporta cámara (capture) y memoria del dispositivo (sin capture)', () => {
@@ -76,4 +76,16 @@ test('Spec 004 (RF-42 a RF-45): comprobante soporta cámara (capture) y memoria 
   assert.ok(galleryTagMatch, 'Debe existir input #gas-file-gallery');
   assert.equal(/capture=/.test(galleryTagMatch[0]), false, '#gas-file-gallery NO debe tener atributo capture');
   assert.match(mainJs, /Expenses\.validateReceiptFile\s*\(/);
+});
+
+test('Spec 005 (RF-46 a RF-51): carga de FireDB (firebase-config/firebase-store), Google Sign-In y firestore.rules', () => {
+  assert.ok(html.includes('<script src="assets/js/firebase-config.js"></script>'));
+  assert.ok(html.includes('<script src="assets/js/firebase-store.js"></script>'));
+  assert.ok(html.includes('id="btn-google-signin"'));
+  assert.ok(fs.existsSync(path.join(rootDir, 'firestore.rules')));
+  assert.ok(fs.existsSync(path.join(rootDir, 'firebase.json')));
+  const rules = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8');
+  assert.ok(rules.includes('mariamaguiar23@gmail.com'));
+  assert.ok(rules.includes('mcardenasing@gmail.com'));
+  assert.ok(rules.includes('private_vault'));
 });

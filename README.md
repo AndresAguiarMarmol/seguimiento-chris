@@ -1,57 +1,36 @@
 # Seguimiento Chris — Calendario, Rutinas, Gastos e Incidencias
 
-Aplicación web de coparentalidad y seguimiento infantil para **Chris**, desarrollada bajo metodología **Spec-Driven Development (SDD)** con HTML5 semántico, Tailwind CSS (CDN), JavaScript Vanilla ES6+ modular (sin compilación) y sincronización híbrida en GitHub.
+Aplicación web de coparentalidad y seguimiento infantil para **Chris**, desarrollada bajo metodología **Spec-Driven Development (SDD)** con HTML5 semántico, Tailwind CSS (CDN), JavaScript Vanilla ES6+ modular (sin compilación), **Firebase Authentication (Google Sign-In)** y persistencia en tiempo real en **Cloud Firestore (FireDB)**.
 
-## Control de acceso y roles
+## Control de acceso y roles (verificado en servidor por `firestore.rules`)
 
-| Perfil | Correos autorizados | Capacidades |
+| Perfil | Correos autorizados (Google Sign-In) | Capacidades |
 | :--- | :--- | :--- |
-| **Mamá** | `mariamaguiar23@gmail.com` (exclusivo) | Calendario (crear/editar/eliminar + recurrencias + exportar Excel), Rutinas diarias, Boletas y Gastos en CLP (gestión total + exportar Excel), **Incidencias privadas cifradas (AES-GCM)**, gestión/reseteo de PIN y selector para alternar a **Vista Papá (Marvin)**. |
-| **Papá (Marvin)** | `mcardenasing@gmail.com` y `mariamaguiar23@gmail.com` (modo vista Papá) | Calendario en modo protegido (solo lectura de horarios, sin exportar calendario), marcar rutinas y completar detalles/notas, copiar resumen WhatsApp, registrar boletas de gastos, editar/eliminar **únicamente sus propias boletas** y exportar Excel de Gastos. **Sin acceso ni visibilidad de Incidencias.** |
+| **Mamá (Mariam)** | `mariamaguiar23@gmail.com` (exclusivo) | Calendario (crear/editar/eliminar + recurrencias + exportar Excel), Rutinas diarias, CRUD de Categorías (clic derecho o ⚙️), Boletas y Gastos en CLP (gestión total + cámara/galería + exportar Excel), **Incidencias privadas cifradas (AES-GCM)** y selector para alternar a **Vista Papá (Marvin)**. |
+| **Papá (Marvin)** | `mcardenasing@gmail.com` y `mariamaguiar23@gmail.com` (modo vista Papá) | Calendario en modo protegido (solo lectura de horarios, sin exportar calendario), marcar rutinas y completar detalles/notas, copiar resumen WhatsApp, registrar boletas de gastos (cámara o galería), editar/eliminar **únicamente sus propias boletas** y exportar Excel de Gastos. **Sin acceso ni visibilidad de Incidencias ni de CRUD de categorías.** |
 
-Cualquier otro correo electrónico es rechazado en la pantalla de acceso. En el primer ingreso cada perfil autorizado define su propio PIN numérico (almacenado con hash criptográfico PBKDF2-SHA256 con sal, nunca en texto plano).
+Cualquier otra cuenta Google es desconectada automáticamente y bloqueada a nivel de servidor por `firestore.rules`.
 
-## Arquitectura de repositorios en GitHub
+## Arquitectura
 
-1. **`seguimiento-chris` (público — GitHub Pages):** Contiene únicamente el código de la aplicación, especificaciones SDD (`specs/001-seguimiento-chris/`), documentación y suite de pruebas unitarias. No almacena datos personales ni tokens.
-2. **`seguimiento-chris-datos` (privado):** Repositorio dedicado para persistir los datos sincronizados vía GitHub Contents API:
-   - `data/events.json` — Actividades, horarios y rutinas diarias.
-   - `data/expenses.json` — Boletas y gastos en CLP.
-   - `data/incidents.enc.json` — Bóveda de incidencias cifrada con **AES-GCM 256-bit** (descifrable únicamente por Mamá).
-   - `data/config.json` — Hashes PBKDF2 de PIN por perfil (sin texto plano).
+- **Frontend (público — GitHub Pages):** https://andresaguiarmarmol.github.io/seguimiento-chris/ (código en `AndresAguiarMarmol/seguimiento-chris`, sin secretos ni datos personales).
+- **Base de datos en tiempo real (Cloud Firestore · `seguimiento-chris-app`, región `southamerica-west1` Santiago de Chile):**
+  - `events/{eventId}` — Actividades, horarios y rutinas diarias.
+  - `expenses/{expenseId}` — Boletas y gastos en CLP (con foto comprimida).
+  - `meta/categories` — Catálogos dinámicos de categorías de Calendario y Gastos.
+  - `private_vault/incidents` — Bóveda de incidencias protegida por servidor (solo Mamá) y cifrada con **AES-GCM 256-bit**.
 
-### Cómo conectar un celular o PC a los datos en GitHub
-1. Crea un **Fine-Grained Personal Access Token** en GitHub con permiso `Contents: Read and write` limitado **exclusivamente** al repositorio privado `seguimiento-chris-datos`.
-2. Abre la app → botón **Configuración (⚙️)** → ingresa `AndresAguiarMarmol`, `seguimiento-chris-datos`, rama `main` y el token.
-3. El token se guarda únicamente en `localStorage` del dispositivo y permite sincronización automática entre dispositivos con resolución de conflictos `sha` y respaldo offline.
+### Configuración inicial de dominio autorizado en Firebase Auth
+Para permitir **Iniciar sesión con Google** desde GitHub Pages, verifica en Firebase Console (**Authentication → Settings → Authorized domains**) que esté agregado el dominio `andresaguiarmarmol.github.io` (junto a `localhost`).
 
-## Pruebas automatizadas
+## Pruebas automatizadas y despliegue de reglas
 
 ```powershell
+# Ejecutar suite completa (47 pruebas)
 node --test tests/*.test.js
-```
 
-## Estructura del proyecto
-
-```text
-├── index.html
-├── manifest.json
-├── assets/
-│   ├── css/custom.css
-│   ├── img/icon-chris.svg
-│   └── js/
-│       ├── auth.js
-│       ├── events.js
-│       ├── expenses.js
-│       ├── incidents.js
-│       ├── export.js
-│       ├── storage.js
-│       └── main.js
-├── docs/constitution.md
-├── specs/001-seguimiento-chris/{spec,plan,tasks}.md
-├── tests/*.test.js
-├── AGENTS.md
-└── memory.md
+# Desplegar reglas e índices de Firestore
+npx -y firebase-tools@latest deploy --only firestore --project seguimiento-chris-app
 ```
 
 ---
