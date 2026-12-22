@@ -69,3 +69,11 @@ test('Spec 003 (RF-34 a RF-41): modal CRUD de categorías, clic derecho (context
   assert.match(mainJs, /addEventListener\(['"]contextmenu['"]/);
   assert.match(mainJs, /data\/categories\.json/);
 });
+
+test('Spec 004 (RF-42 a RF-45): comprobante soporta cámara (capture) y memoria del dispositivo (sin capture)', () => {
+  assert.match(html, /id="gas-file-camera"[^>]*capture="environment"/);
+  const galleryTagMatch = html.match(/<input[^>]*id="gas-file-gallery"[^>]*>/);
+  assert.ok(galleryTagMatch, 'Debe existir input #gas-file-gallery');
+  assert.equal(/capture=/.test(galleryTagMatch[0]), false, '#gas-file-gallery NO debe tener atributo capture');
+  assert.match(mainJs, /Expenses\.validateReceiptFile\s*\(/);
+});

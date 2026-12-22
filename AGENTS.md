@@ -50,7 +50,7 @@ Aplicación web de coparentalidad y seguimiento infantil para **Chris**: gestió
    - Iniciar sesión con `mcardenasing@gmail.com` → confirmar horarios protegidos, marcado de rutinas, CRUD solo sobre boletas de Marvin, exportación de gastos y **ausencia total de Incidencias**.
    - Intentar ingresar con un correo no autorizado → confirmar rechazo claro.
 3. **Tema Claro / Oscuro:** Verificar alternancia y persistencia tras recargar (`localStorage`).
-4. **Boletas y Lightbox:** Subir foto de comprobante, abrir visor `<dialog>` y comprobar cierre con Escape/botón.
+4. **Boletas y Lightbox:** Subir foto de comprobante tanto desde **Tomar foto** (cámara) como desde **Elegir del dispositivo** (galería/archivos), abrir visor `<dialog>` y comprobar cierre con Escape/botón.
 5. **Exportación e Impresión:** Probar descarga CSV (Excel) y previsualización PDF (`Ctrl + P`).
 6. **Vista móvil:** Verificar en DevTools (375×667 px y 390×844 px) sin desbordamiento horizontal y con botones táctiles cómodos.
 7. **Escritura fluida durante sincronización:** Escribir en los campos de comida, siesta y notas con GitHub sincronizado y confirmar que el cursor/foco nunca se pierde al escribir ni al pasar de un campo a otro (la sincronización ocurre al salir del campo `blur` sin destruir el DOM).

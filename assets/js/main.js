@@ -1247,15 +1247,18 @@
 
     document.getElementById('dialog-expense-title').textContent = editing ? 'Editar boleta / gasto' : 'Registrar boleta / gasto';
     document.getElementById('gas-id').value = editing ? String(editing.id) : '';
-    document.getElementById('gas-file').value = '';
+    resetReceiptFileInputs();
     currentReceiptDataUrl = editing ? (editing.img || '') : '';
 
     const prevWrap = document.getElementById('gas-preview-wrap');
     const prevImg = document.getElementById('gas-preview');
+    const prevName = document.getElementById('gas-preview-name');
     if (currentReceiptDataUrl) {
       prevImg.src = currentReceiptDataUrl;
+      prevName.textContent = 'Comprobante adjunto';
       prevWrap.classList.remove('hidden');
     } else {
+      prevName.textContent = '';
       prevWrap.classList.add('hidden');
     }
 
@@ -1273,12 +1276,35 @@
     dialog.showModal();
   }
 
+  function resetReceiptFileInputs() {
+    const cam = document.getElementById('gas-file-camera');
+    const gal = document.getElementById('gas-file-gallery');
+    if (cam) cam.value = '';
+    if (gal) gal.value = '';
+  }
+
   function handleReceiptFileChange(e) {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+
+    const check = Expenses.validateReceiptFile(file);
+    if (!check.valid) {
+      resetReceiptFileInputs();
+      showToast(check.error, 'error');
+      return;
+    }
+
     const reader = new FileReader();
+    reader.onerror = () => {
+      resetReceiptFileInputs();
+      showToast('No fue posible leer la imagen seleccionada.', 'error');
+    };
     reader.onload = (ev) => {
       const img = new Image();
+      img.onerror = () => {
+        resetReceiptFileInputs();
+        showToast('La imagen está dañada o en un formato no soportado por el navegador.', 'error');
+      };
       img.onload = () => {
         const canvas = document.createElement('canvas');
         const maxW = 800;
@@ -1289,7 +1315,9 @@
         currentReceiptDataUrl = canvas.toDataURL('image/jpeg', 0.72);
         const prev = document.getElementById('gas-preview');
         prev.src = currentReceiptDataUrl;
+        document.getElementById('gas-preview-name').textContent = file.name || 'Comprobante adjunto';
         document.getElementById('gas-preview-wrap').classList.remove('hidden');
+        resetReceiptFileInputs();
       };
       img.src = ev.target.result;
     };
@@ -2070,10 +2098,17 @@
     document.getElementById('filter-gas-cat').addEventListener('change', renderExpenses);
     document.getElementById('filter-gas-month').addEventListener('change', renderExpenses);
     document.getElementById('search-gas').addEventListener('input', renderExpenses);
-    document.getElementById('gas-file').addEventListener('change', handleReceiptFileChange);
+    document.getElementById('gas-file-camera').addEventListener('change', handleReceiptFileChange);
+    document.getElementById('gas-file-gallery').addEventListener('change', handleReceiptFileChange);
+    document.getElementById('gas-preview').addEventListener('click', () => {
+      if (currentReceiptDataUrl) {
+        openLightbox(currentReceiptDataUrl, document.getElementById('gas-preview-name').textContent || 'Vista previa de boleta');
+      }
+    });
     document.getElementById('btn-remove-gas-photo').addEventListener('click', () => {
       currentReceiptDataUrl = '';
-      document.getElementById('gas-file').value = '';
+      resetReceiptFileInputs();
+      document.getElementById('gas-preview-name').textContent = '';
       document.getElementById('gas-preview-wrap').classList.add('hidden');
     });
     document.getElementById('form-expense').addEventListener('submit', handleSaveExpense);

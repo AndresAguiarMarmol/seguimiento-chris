@@ -41,10 +41,17 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
 - **Metodología SDD estricta:** Constitución → Spec EARS → Clarificación → Plan → Tareas → TDD Red-Green con `node --test` → Validación integral.
 - **Preservación de foco y sincronización en `blur` (Spec 002, Opción 1-B):** Mientras el usuario escribe en campos de detalle (`foodDetail`, `napDetail`, `notes`), los cambios se respaldan solo localmente en `localStorage`; la sincronización a GitHub se dispara únicamente al salir del campo (`blur`) o al ocultar la pestaña (`visibilitychange`), mediante cola serializada (`syncQueues`) y reconciliación `Storage.reconcileAfterSync` para no perder texto nuevo en vuelo. Si no hubo fusión remota (`!res.merged`), no se re-renderiza el DOM; cuando sí ocurre re-renderizado (`pullFromGitHub` o `res.merged`), `renderPreservingFocus` restaura foco y selección exacta mediante `data-focus-key`.
 - **CRUD de Categorías en Calendario y Gastos (Spec 003, Opciones 1-A y 2-A):** Exclusivo de Mamá (`canManageCategories = isMamaView`), activado por clic derecho (`contextmenu`) sobre los selectores `#ev-cat` / `#gas-cat` y por botón auxiliar ⚙️ para móviles/teclado. Los catálogos se persisten en `data/categories.json` (`seguimiento-chris-datos`); la categoría `Otro` está protegida contra eliminación y borrar una categoría en uso reasigna automáticamente los registros asociados a `Otro`.
+- **Comprobante de boleta desde cámara o memoria del dispositivo (Spec 004, Opción 1-A):** El modal de Boletas ofrece dos botones táctiles dedicados: **Tomar foto** (`#gas-file-camera` con `capture="environment"`) y **Elegir del dispositivo** (`#gas-file-gallery` sin `capture`), admitiendo solo imágenes (máx. 15 MB antes de compresión automática en Canvas a 800 px JPEG 0.72), con validación pura `Expenses.validateReceiptFile` y vista previa ampliable.
 
 ---
 
 ## 3. Historial de cambios
+
+### 2026-12-22 — Comprobante de boleta desde cámara o memoria del dispositivo (Spec 004)
+- Creada `specs/004-comprobante-galeria/{spec,plan,tasks}.md` con requisitos EARS `RF-42` a `RF-45`.
+- Añadida función pura `validateReceiptFile` (solo imágenes, máx. 15 MB) en `assets/js/expenses.js` con pruebas TDD en `tests/expenses.test.js`.
+- Reemplazado el selector único forzado a cámara en `index.html` y `assets/js/main.js` por dos controles táctiles dedicados (**Tomar foto** con `capture="environment"` y **Elegir del dispositivo** sin `capture`), con vista previa ampliable, nombre de archivo, manejo de errores de lectura/imagen y reseteo de ambos inputs.
+- Suite ampliada a `42/42` pruebas en verde; `AGENTS.md` actualizado y cambios publicados en GitHub Pages.
 
 ### 2026-12-20 — CRUD de Categorías en Calendario y Boletas/Gastos (Spec 003)
 - Creada `specs/003-crud-categorias/{spec,plan,tasks}.md` con requisitos EARS `RF-34` a `RF-41`.

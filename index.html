@@ -429,11 +429,26 @@
       <input type="hidden" id="gas-id">
 
       <div>
-        <label for="gas-file" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Foto de la boleta / comprobante (opcional)</label>
-        <input id="gas-file" type="file" accept="image/*" capture="environment" class="field-input">
-        <div id="gas-preview-wrap" class="hidden mt-2 flex items-center gap-3">
+        <span class="block text-xs font-bold mb-1.5" style="color: var(--text-secondary);">Foto de la boleta / comprobante (opcional)</span>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label for="gas-file-camera" class="btn-base btn-soft touch-target w-full cursor-pointer">
+            <i data-lucide="camera" class="w-4 h-4"></i>
+            <span>Tomar foto</span>
+            <input id="gas-file-camera" type="file" accept="image/*" capture="environment" class="visually-hidden">
+          </label>
+          <label for="gas-file-gallery" class="btn-base btn-soft touch-target w-full cursor-pointer">
+            <i data-lucide="image" class="w-4 h-4"></i>
+            <span>Elegir del dispositivo</span>
+            <input id="gas-file-gallery" type="file" accept="image/*" class="visually-hidden">
+          </label>
+        </div>
+        <p class="text-[11px] mt-1" style="color: var(--text-secondary);">Puedes sacar una foto con la cámara o elegir una imagen/captura guardada en tu galería o archivos (máx. 15 MB).</p>
+        <div id="gas-preview-wrap" class="hidden mt-2.5 flex items-center gap-3">
           <img id="gas-preview" alt="Vista previa de boleta" class="receipt-thumb">
-          <button id="btn-remove-gas-photo" type="button" class="btn-base btn-danger-soft text-xs">Quitar foto</button>
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <p id="gas-preview-name" class="text-xs font-semibold truncate" style="color: var(--text-secondary);"></p>
+            <button id="btn-remove-gas-photo" type="button" class="btn-base btn-danger-soft text-xs">Quitar foto</button>
+          </div>
         </div>
       </div>
 

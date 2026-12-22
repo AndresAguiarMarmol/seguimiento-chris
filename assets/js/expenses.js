@@ -16,6 +16,9 @@
     'Otro'
   ]);
 
+  const MAX_RECEIPT_FILE_BYTES = 15 * 1024 * 1024; // 15 MB antes de compresión
+  const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i;
+
   function normalizeText(value) {
     return String(value || '')
       .normalize('NFD')
@@ -30,6 +33,24 @@
       .toString()
       .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     return `${num < 0 ? '-' : ''}$${absFormatted}`;
+  }
+
+  function validateReceiptFile(file) {
+    if (!file || typeof file !== 'object') {
+      return { valid: false, error: 'No se seleccionó ninguna imagen.' };
+    }
+    const mime = String(file.type || '').trim().toLowerCase();
+    const name = String(file.name || '').trim();
+    const isImageMime = mime.startsWith('image/');
+    const isImageExt = !mime && IMAGE_EXT_REGEX.test(name);
+    if (!isImageMime && !isImageExt) {
+      return { valid: false, error: 'Selecciona un archivo de imagen válido (JPG, PNG, WebP o captura de pantalla).' };
+    }
+    const size = Number(file.size);
+    if (Number.isFinite(size) && size > MAX_RECEIPT_FILE_BYTES) {
+      return { valid: false, error: 'La imagen supera el máximo permitido de 15 MB.' };
+    }
+    return { valid: true };
   }
 
   function validateExpenseInput(input) {
@@ -122,7 +143,9 @@
 
   return {
     CATEGORIES,
+    MAX_RECEIPT_FILE_BYTES,
     formatCLP,
+    validateReceiptFile,
     validateExpenseInput,
     canModifyExpense,
     createExpense,

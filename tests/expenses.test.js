@@ -80,3 +80,29 @@ test('RF-37: createExpense acepta categorías personalizadas activas del catálo
   );
   assert.equal(exp.cat, 'Transporte / Uber');
 });
+
+test('RF-43 y RF-44: validateReceiptFile valida imágenes y rechaza tipos inválidos o archivos > 15 MB', () => {
+  assert.equal(
+    expenses.validateReceiptFile({ name: 'boleta.jpg', type: 'image/jpeg', size: 120000 }).valid,
+    true
+  );
+  assert.equal(
+    expenses.validateReceiptFile({ name: 'captura.png', type: 'image/png', size: 2 * 1024 * 1024 }).valid,
+    true
+  );
+  // Tolerancia si el navegador móvil omite type MIME pero la extensión es de imagen
+  assert.equal(
+    expenses.validateReceiptFile({ name: 'IMG_2026.webp', type: '', size: 500000 }).valid,
+    true
+  );
+
+  const badType = expenses.validateReceiptFile({ name: 'boleta.pdf', type: 'application/pdf', size: 50000 });
+  assert.equal(badType.valid, false);
+  assert.match(badType.error, /imagen/i);
+
+  const tooBig = expenses.validateReceiptFile({ name: 'foto.jpg', type: 'image/jpeg', size: 16 * 1024 * 1024 });
+  assert.equal(tooBig.valid, false);
+  assert.match(tooBig.error, /15 MB/i);
+
+  assert.equal(expenses.validateReceiptFile(null).valid, false);
+});
