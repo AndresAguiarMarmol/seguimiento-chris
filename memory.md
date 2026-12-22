@@ -11,6 +11,7 @@ Registro de todo lo que debe preservarse entre sesiones de trabajo: arquitectura
 - **`chris_theme`**: `"light"` | `"dark"` (respeta preferencia del sistema si no existe).
 - **`chris_session`**: preferencia de vista local `{ email, role, activeView, signedInAt }` (la identidad real la verifica Firebase Authentication).
 - **`chris_cache_v1`**: caché local offline `{ events, expenses, categories: { events, expenses }, incidentsEncrypted, updatedAt, pendingSync }`.
+- **`chris_pre_firedb_backup_v1`**: respaldo local inmutable creado automáticamente antes de suscribir a FireDB para impedir pérdida de datos por snapshots vacíos (también lee la clave heredada `chris_app_v1` si existe en el dispositivo).
 
 ### B. Persistencia maestra en Cloud Firestore (`seguimiento-chris-app` · `southamerica-west1`, Standard Edition)
 - `events/{eventId}`: documentos de actividades y rutinas `{ id, title, cat, date, start, end, routines: { dientes, comida, siesta, bano, tareas, meds }, foodDetail, napDetail, notes, updatedBy, updatedAt }`.
@@ -31,6 +32,7 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
   - Cualquier tercer correo es desconectado inmediatamente en cliente y bloqueado en servidor (`allow read, write: if false`).
   - `firestore.rules` (redactadas por `firestore-rules-author`) restringe a Marvin a actualizar solo `routines`/`foodDetail`/`napDetail`/`notes`/`updatedBy`/`updatedAt` en `events`, gestionar únicamente sus propias boletas en `expenses` y deniega por completo `private_vault/incidents` y escritura en `meta/categories`.
 - **Doble capa en Incidencias (Spec 005, Opción 4-A):** `private_vault/incidents` está bloqueado en servidor para todo usuario distinto de `mariamaguiar23@gmail.com` y además cifrado en cliente con AES-GCM 256-bit.
+- **Protección anti-sobrescritura y auto-rescate local (Spec 006):** Antes de abrir suscripciones `onSnapshot`, `ensureImmutableLocalBackup()` resguarda en `chris_pre_firedb_backup_v1` cualquier dato existente en `chris_cache_v1` o en la clave heredada `chris_app_v1`. En el primer snapshot de FireDB, `findMissingForRemote` y `mergeRemoteWithLocalRecovery` fusionan y suben automáticamente registros locales faltantes sin pisarlos jamás con `[]`.
 - **Permisos granulares para Marvin (Opción 3):**
   - Calendario: solo lectura de horarios, sin crear/editar/borrar ni exportar CSV calendario; sí marca rutinas, completa comida/siesta/notas y copia resumen WhatsApp.
   - Gastos: puede registrar boletas, editar/eliminar **únicamente las creadas por Marvin** y exportar Excel (CSV) de Gastos.
@@ -45,6 +47,12 @@ Decisiones aprobadas que deben respetarse salvo indicación explícita del usuar
 ---
 
 ## 3. Historial de cambios
+
+### 2026-12-22 — Recuperación de datos de GitHub a FireDB y blindaje anti-sobrescritura (Spec 006)
+- Restaurados en Cloud Firestore (`seguimiento-chris-app`) todos los registros respaldados en `seguimiento-chris-datos`: `events/1`, `events/1797635424871`, `expenses/1797634645347`, `meta/categories` y `private_vault/incidents`.
+- Creada `specs/006-recuperacion-migracion-segura/{spec,plan,tasks}.md` (RF-52 a RF-55) e implementadas funciones puras `extractRecoverableLocalData`, `findMissingForRemote` y `mergeRemoteWithLocalRecovery` en `assets/js/firebase-store.js` con TDD.
+- Blindado `assets/js/main.js` e `index.html` con respaldo automático inmutable `chris_pre_firedb_backup_v1`, lectura de clave heredada `chris_app_v1`, fusión automática en primer snapshot y botón **Rescatar respaldo local** en Configuración.
+- Suite ampliada a `50/50` pruebas en verde; `AGENTS.md` actualizado y parche publicado en GitHub Pages.
 
 ### 2026-12-22 — Migración de datos a Cloud Firestore (FireDB) y Google Sign-In (Spec 005)
 - Creado proyecto Firebase **`seguimiento-chris-app`** (*Seguimiento Chris*), registrada Web App (`1:247701096124:web:a37b5e1a73d5b00a82f2b9`), provisionada base **Cloud Firestore Standard Edition** en `southamerica-west1` (Santiago de Chile) y habilitado **Firebase Auth (Google Sign-In)**.

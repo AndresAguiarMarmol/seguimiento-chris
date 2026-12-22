@@ -82,3 +82,45 @@ test('RF-48: validateDocByteSize rechaza documentos mayores a 900 KB para respet
   assert.equal(check.valid, false);
   assert.match(check.error, /900 KB|tamaño/i);
 });
+
+test('RF-52 y RF-54: extractRecoverableLocalData rescata y normaliza chris_cache_v1, chris_app_v1 (legacy) y backup sin duplicar', () => {
+  const legacyV1 = {
+    events: [
+      { id: 50, title: 'Pediatra antiguo', cat: 'medico', date: '2026-12-10', start: '09:00', end: '10:00', routines: { dientes: true } }
+    ],
+    gastos: [
+      { id: 90, who: 'Mamá', amount: 18500, date: '2026-12-11', desc: 'Farmacia', cat: 'Salud / Farmacia', img: '' }
+    ]
+  };
+  const cacheV1 = {
+    events: [
+      { id: 50, title: 'Pediatra antiguo editado', cat: 'medico', date: '2026-12-10', start: '09:00', end: '10:00', updatedAt: '2026-12-20T10:00:00.000Z' },
+      { id: 51, title: 'Visita nueva', cat: 'visita', date: '2026-12-21', start: '10:00', end: '18:00', updatedAt: '2026-12-21T10:00:00.000Z' }
+    ],
+    expenses: [
+      { id: 91, who: 'Marvin', createdByEmail: 'mcardenasing@gmail.com', amount: 7000, date: '2026-12-21', desc: 'Colación', cat: 'Alimentación', img: '' }
+    ],
+    incidentsEncrypted: { version: 1, alg: 'AES-GCM-256', salt: 's', iv: 'i', ciphertext: 'abc' }
+  };
+
+  const recovered = fbStore.extractRecoverableLocalData(cacheV1, legacyV1, null, 'mariamaguiar23@gmail.com');
+  assert.equal(recovered.events.length, 2);
+  assert.equal(recovered.events.find((e) => e.id === 50).title, 'Pediatra antiguo editado');
+  assert.equal(recovered.expenses.length, 2);
+  assert.equal(recovered.expenses.find((g) => g.id === 90).createdByEmail, 'mariamaguiar23@gmail.com');
+  assert.ok(recovered.incidentsEncrypted && recovered.incidentsEncrypted.ciphertext === 'abc');
+});
+
+test('RF-53 y RNF-12: mergeRemoteWithLocalRecovery nunca borra registros locales ante snapshot vacío y detecta faltantes', () => {
+  const local = [
+    { id: 1, title: 'Local 1', updatedAt: '2026-12-20T10:00:00.000Z' },
+    { id: 2, title: 'Local 2', updatedAt: '2026-12-21T10:00:00.000Z' }
+  ];
+  const emptyRemote = [];
+  const mergedEmpty = fbStore.mergeRemoteWithLocalRecovery(emptyRemote, local);
+  assert.equal(mergedEmpty.length, 2);
+
+  const missing = fbStore.findMissingForRemote(local, [{ id: 1, title: 'Remoto 1' }]);
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].id, 2);
+});

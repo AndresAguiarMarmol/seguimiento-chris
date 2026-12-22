@@ -128,6 +128,75 @@
     return { valid: true, bytes };
   }
 
+  function mergeCollectionsById(lists) {
+    const map = new Map();
+    for (const list of lists || []) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (!item || item.id === undefined || item.id === null) continue;
+        const key = String(item.id);
+        const existing = map.get(key);
+        if (!existing) {
+          map.set(key, item);
+        } else {
+          const itemTs = Date.parse(item.updatedAt || '') || 0;
+          const existingTs = Date.parse(existing.updatedAt || '') || 0;
+          map.set(key, itemTs >= existingTs ? item : existing);
+        }
+      }
+    }
+    return Array.from(map.values());
+  }
+
+  function extractRecoverableLocalData(cacheV1, legacyV1, backupV1, defaultEmail = '') {
+    const normEmail = String(defaultEmail || '').trim().toLowerCase();
+
+    const legacyEvents = Array.isArray(legacyV1?.events)
+      ? legacyV1.events.map((e) => normalizeEventDoc({ ...e, updatedAt: e.updatedAt || '2026-01-01T00:00:00.000Z' }))
+      : [];
+    const backupEvents = Array.isArray(backupV1?.events) ? backupV1.events.map(normalizeEventDoc) : [];
+    const cacheEvents = Array.isArray(cacheV1?.events) ? cacheV1.events.map(normalizeEventDoc) : [];
+
+    const legacyExpenses = Array.isArray(legacyV1?.gastos)
+      ? legacyV1.gastos.map((g) => normalizeExpenseDoc({
+          ...g,
+          createdByEmail: g.createdByEmail || (g.who === 'Marvin' ? 'mcardenasing@gmail.com' : (normEmail || 'mariamaguiar23@gmail.com')),
+          updatedAt: g.updatedAt || '2026-01-01T00:00:00.000Z'
+        }))
+      : [];
+    const backupExpenses = Array.isArray(backupV1?.expenses)
+      ? backupV1.expenses.map((g) => normalizeExpenseDoc({
+          ...g,
+          createdByEmail: g.createdByEmail || (g.who === 'Marvin' ? 'mcardenasing@gmail.com' : (normEmail || 'mariamaguiar23@gmail.com'))
+        }))
+      : [];
+    const cacheExpenses = Array.isArray(cacheV1?.expenses)
+      ? cacheV1.expenses.map((g) => normalizeExpenseDoc({
+          ...g,
+          createdByEmail: g.createdByEmail || (g.who === 'Marvin' ? 'mcardenasing@gmail.com' : (normEmail || 'mariamaguiar23@gmail.com'))
+        }))
+      : [];
+
+    const events = mergeCollectionsById([legacyEvents, backupEvents, cacheEvents]);
+    const expenses = mergeCollectionsById([legacyExpenses, backupExpenses, cacheExpenses]);
+    const categories = cacheV1?.categories || backupV1?.categories || null;
+    const incidentsEncrypted =
+      (cacheV1?.incidentsEncrypted && cacheV1.incidentsEncrypted.ciphertext ? cacheV1.incidentsEncrypted : null) ||
+      (backupV1?.incidentsEncrypted && backupV1.incidentsEncrypted.ciphertext ? backupV1.incidentsEncrypted : null) ||
+      null;
+
+    return { events, expenses, categories, incidentsEncrypted };
+  }
+
+  function findMissingForRemote(localItems, remoteItems) {
+    const remoteIds = new Set((remoteItems || []).filter((x) => x && x.id !== undefined && x.id !== null).map((x) => String(x.id)));
+    return (localItems || []).filter((item) => item && item.id !== undefined && item.id !== null && !remoteIds.has(String(item.id)));
+  }
+
+  function mergeRemoteWithLocalRecovery(remoteItems, localItems) {
+    return mergeCollectionsById([localItems || [], remoteItems || []]);
+  }
+
   async function loadSdk() {
     if (sdk) return sdk;
     const base = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
@@ -331,6 +400,9 @@
     normalizeVaultDoc,
     buildMarvinRoutinePatch,
     validateDocByteSize,
+    extractRecoverableLocalData,
+    findMissingForRemote,
+    mergeRemoteWithLocalRecovery,
     init,
     signInWithGoogle,
     signOut,

@@ -58,6 +58,7 @@ Aplicación web de coparentalidad y seguimiento infantil para **Chris**: gestió
 6. **Vista móvil:** Verificar en DevTools (375×667 px y 390×844 px) sin desbordamiento horizontal y con botones táctiles cómodos.
 7. **Escritura fluida durante sincronización:** Escribir en los campos de comida, siesta y notas con FireDB conectado y confirmar que el cursor/foco nunca se pierde al escribir ni al llegar cambios en tiempo real (`blur` + `renderPreservingFocus`).
 8. **CRUD de Categorías (clic derecho / botón ⚙️):** En Modo Mamá, abrir *Nueva actividad* y *Registrar boleta/gasto*, hacer clic derecho sobre el campo Categoría (o pulsar ⚙️) y comprobar creación, edición, protección de `Otro` y reasignación a `Otro` al eliminar; en Vista Papá (Marvin), confirmar que el gestor de categorías no está disponible.
+9. **Rescate anti-sobrescritura:** Verificar en Configuración (⚙️) el resumen de respaldo local (`chris_pre_firedb_backup_v1` / `chris_app_v1`) y que los registros previos nunca sean borrados por un snapshot inicial vacío.
 
 ---
 

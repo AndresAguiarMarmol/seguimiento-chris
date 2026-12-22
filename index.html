@@ -585,11 +585,16 @@
         </div>
         <p class="text-xs" style="color: var(--text-secondary);">Proyecto Firebase: <strong id="fb-project-label">seguimiento-chris-app</strong></p>
         <p class="text-xs" style="color: var(--text-secondary);">Cuenta conectada: <strong id="fb-user-email-label">—</strong></p>
+        <p id="fb-recovery-summary" class="text-xs" style="color: var(--text-secondary);"></p>
         <p id="fb-status-msg" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" role="alert"></p>
         <div class="pt-1 flex items-center gap-2 flex-wrap">
           <button id="btn-migrate-local" type="button" class="btn-base btn-soft text-xs">
             <i data-lucide="cloud-upload" class="w-4 h-4"></i>
             <span>Subir datos locales a FireDB</span>
+          </button>
+          <button id="btn-recover-local" type="button" class="btn-base btn-soft text-xs">
+            <i data-lucide="history" class="w-4 h-4"></i>
+            <span>Rescatar respaldo local</span>
           </button>
         </div>
       </div>

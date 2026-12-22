@@ -89,3 +89,12 @@ test('Spec 005 (RF-46 a RF-51): carga de FireDB (firebase-config/firebase-store)
   assert.ok(rules.includes('mcardenasing@gmail.com'));
   assert.ok(rules.includes('private_vault'));
 });
+
+test('Spec 006 (RF-52 a RF-55): respaldo inmutable previo a FireDB, lectura legacy chris_app_v1 y rescate en UI', () => {
+  assert.ok(html.includes('id="btn-recover-local"'));
+  assert.ok(html.includes('id="fb-recovery-summary"'));
+  assert.match(mainJs, /chris_pre_firedb_backup_v1/);
+  assert.match(mainJs, /chris_app_v1/);
+  assert.match(mainJs, /extractRecoverableLocalData/);
+  assert.match(mainJs, /mergeRemoteWithLocalRecovery/);
+});

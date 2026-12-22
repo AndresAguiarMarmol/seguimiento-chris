@@ -16,7 +16,9 @@
     SESSION: 'chris_session',
     GH_CONFIG: 'chris_gh_config',
     PINS: 'chris_pins',
-    CACHE: 'chris_cache_v1'
+    CACHE: 'chris_cache_v1',
+    LEGACY_V1: 'chris_app_v1',
+    PRE_FIREDB_BACKUP: 'chris_pre_firedb_backup_v1'
   };
 
   const DAY_NAMES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -1695,6 +1697,24 @@
     runFireWrite(() => FirebaseStore.saveCategories(appData.categories));
   }
 
+  function ensureImmutableLocalBackup() {
+    const existingBackup = Storage.safeReadLocal(KEYS.PRE_FIREDB_BACKUP, null);
+    const cacheV1 = Storage.safeReadLocal(KEYS.CACHE, null);
+    const legacyV1 = Storage.safeReadLocal(KEYS.LEGACY_V1, null);
+    const recovered = FirebaseStore.extractRecoverableLocalData(cacheV1, legacyV1, existingBackup, '');
+    const hasData =
+      recovered.events.length > 0 ||
+      recovered.expenses.length > 0 ||
+      Boolean(recovered.incidentsEncrypted && recovered.incidentsEncrypted.ciphertext);
+    if (!existingBackup && hasData) {
+      Storage.safeWriteLocal(KEYS.PRE_FIREDB_BACKUP, {
+        ...recovered,
+        capturedAt: new Date().toISOString()
+      });
+    }
+    return recovered;
+  }
+
   function startFirestoreSubscriptions() {
     if (!firestoreReady || !session) return;
     if (typeof unsubscribeFirestore === 'function') {
@@ -1703,11 +1723,32 @@
     }
     updateSyncBadge('syncing');
 
+    const localRecoverable = FirebaseStore.extractRecoverableLocalData(
+      Storage.safeReadLocal(KEYS.CACHE, null),
+      Storage.safeReadLocal(KEYS.LEGACY_V1, null),
+      Storage.safeReadLocal(KEYS.PRE_FIREDB_BACKUP, null),
+      session.email
+    );
+    let firstEventsSnap = true;
+    let firstExpensesSnap = true;
+
     unsubscribeFirestore = FirebaseStore.subscribeAll({
       isMama: session.role === 'mama',
       onEvents: (remoteEvents) => {
         firestoreOnline = true;
-        if (dirtyDetailEventIds.size > 0) {
+        if (firstEventsSnap) {
+          firstEventsSnap = false;
+          const missingLocal = FirebaseStore.findMissingForRemote(localRecoverable.events, remoteEvents);
+          if (missingLocal.length > 0 && session.role === 'mama') {
+            appData.events = Events.sortEvents(
+              FirebaseStore.mergeRemoteWithLocalRecovery(remoteEvents, localRecoverable.events)
+            );
+            persistModifiedEventsToFireDB(missingLocal);
+            showToast(`Rescatadas ${missingLocal.length} actividad(es) locales hacia FireDB.`, 'success');
+          } else {
+            appData.events = Events.sortEvents(remoteEvents);
+          }
+        } else if (dirtyDetailEventIds.size > 0) {
           const reconciled = Storage.reconcileAfterSync(appData.events, remoteEvents, []);
           appData.events = Events.sortEvents(reconciled.items);
         } else {
@@ -1719,7 +1760,22 @@
       },
       onExpenses: (remoteExpenses) => {
         firestoreOnline = true;
-        appData.expenses = remoteExpenses;
+        if (firstExpensesSnap) {
+          firstExpensesSnap = false;
+          const missingLocal = FirebaseStore.findMissingForRemote(localRecoverable.expenses, remoteExpenses);
+          const allowedMissing = missingLocal.filter(
+            (g) => session.role === 'mama' || String(g.createdByEmail || '').toLowerCase() === session.email
+          );
+          if (allowedMissing.length > 0) {
+            appData.expenses = FirebaseStore.mergeRemoteWithLocalRecovery(remoteExpenses, allowedMissing);
+            persistModifiedExpensesToFireDB(allowedMissing);
+            showToast(`Rescatadas ${allowedMissing.length} boleta(s) locales hacia FireDB.`, 'success');
+          } else {
+            appData.expenses = remoteExpenses;
+          }
+        } else {
+          appData.expenses = remoteExpenses;
+        }
         appData.pendingSync = false;
         saveCache(false);
         renderPreservingFocus(renderExpenses);
@@ -1739,6 +1795,9 @@
           appData.incidentsEncrypted = remoteVault;
           saveCache(false);
           if (activeTab === 'inc') renderIncidentsPanel();
+        } else if (session.role === 'mama' && localRecoverable.incidentsEncrypted?.ciphertext) {
+          appData.incidentsEncrypted = localRecoverable.incidentsEncrypted;
+          runFireWrite(() => FirebaseStore.saveIncidentsVault(localRecoverable.incidentsEncrypted));
         }
       },
       onError: (_col, err) => {
@@ -1772,9 +1831,48 @@
     const badge = document.getElementById('fb-settings-badge');
     badge.textContent = firestoreOnline ? 'FireDB Conectado' : 'Modo Caché Local';
     badge.className = `cat-badge ${firestoreOnline ? 'cat-color-green' : 'cat-color-amber'}`;
+
+    const recoverable = FirebaseStore.extractRecoverableLocalData(
+      Storage.safeReadLocal(KEYS.CACHE, null),
+      Storage.safeReadLocal(KEYS.LEGACY_V1, null),
+      Storage.safeReadLocal(KEYS.PRE_FIREDB_BACKUP, null),
+      session ? session.email : ''
+    );
+    document.getElementById('fb-recovery-summary').textContent =
+      `Respaldo local detectado en este dispositivo: ${recoverable.events.length} actividad(es) y ${recoverable.expenses.length} boleta(s).`;
+
     showFbStatus('');
     document.getElementById('settings-backup-section').classList.toggle('hidden', !session);
     document.getElementById('dialog-settings').showModal();
+  }
+
+  async function handleRecoverLocalBackup() {
+    if (!session || !firestoreReady) return;
+    const recoverable = FirebaseStore.extractRecoverableLocalData(
+      Storage.safeReadLocal(KEYS.CACHE, null),
+      Storage.safeReadLocal(KEYS.LEGACY_V1, null),
+      Storage.safeReadLocal(KEYS.PRE_FIREDB_BACKUP, null),
+      session.email
+    );
+    if (!recoverable.events.length && !recoverable.expenses.length && !recoverable.incidentsEncrypted) {
+      showFbStatus('No se encontraron registros previos pendientes en la memoria de este navegador.', false);
+      return;
+    }
+    showFbStatus('Rescatando respaldo local hacia Cloud Firestore...', false);
+    try {
+      const res = await FirebaseStore.migrateLocalData({
+        events: recoverable.events,
+        expenses: recoverable.expenses,
+        categories: recoverable.categories,
+        incidentsEncrypted: recoverable.incidentsEncrypted,
+        isMama: session.role === 'mama',
+        userEmail: session.email
+      });
+      showFbStatus(`✓ Rescate completado: ${res.uploaded} registro(s) subidos a FireDB sin duplicar.`, false);
+      showToast(`Rescate local completado (${res.uploaded} registros).`, 'success');
+    } catch (err) {
+      showFbStatus(err?.message || 'Error al rescatar respaldo local.', true);
+    }
   }
 
   async function handleMigrateLocalToFireDB() {
@@ -1968,6 +2066,7 @@
 
     // Configuración FireDB y Respaldo
     document.getElementById('btn-migrate-local').addEventListener('click', handleMigrateLocalToFireDB);
+    document.getElementById('btn-recover-local').addEventListener('click', handleRecoverLocalBackup);
     document.getElementById('btn-export-backup').addEventListener('click', handleExportJsonBackup);
     document.getElementById('input-import-backup').addEventListener('change', handleImportJsonBackup);
 
@@ -1980,6 +2079,7 @@
   }
 
   async function init() {
+    ensureImmutableLocalBackup();
     applyTheme(getEffectiveTheme());
     populateAllCategorySelects();
     bindEvents();
