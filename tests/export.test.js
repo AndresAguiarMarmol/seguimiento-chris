@@ -62,3 +62,19 @@ test('RF-38: buildCalendarRows usa nombres de categorías personalizadas al expo
   );
   assert.equal(rows[1][3], 'Terapia Ocupacional');
 });
+
+test('RF-60: buildIncidentsRows incluye columna de documento adjunto manteniendo compatibilidad con incidencias previas', () => {
+  const rows = exporter.buildIncidentsRows([
+    { date: '2026-12-20', type: 'Retraso', title: 'Sin doc', notes: 'Antigua' },
+    {
+      date: '2026-12-26',
+      type: 'Salud / Cuidado',
+      title: 'Con certificado',
+      notes: 'Pediatra',
+      attachment: { id: 'att-1', name: 'certificado.pdf', mime: 'application/pdf', kind: 'pdf', size: 12000 }
+    }
+  ]);
+  assert.equal(rows[0][4], 'Documento adjunto');
+  assert.equal(rows[1][4], 'No');
+  assert.equal(rows[2][4], 'certificado.pdf');
+});

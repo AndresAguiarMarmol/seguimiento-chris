@@ -54,6 +54,16 @@ rules_version = '2';
 //   - ciphertext: string (required, 0..900000)
 //   - updatedAt: string (required, 0..64)
 //
+// Subcollection: private_vault/incidents/attachments
+// Document ID: {attachmentId} (1..128 chars, [a-zA-Z0-9_-])
+// Fields (AES-GCM-256 encrypted attachment envelope, exclusively Mamá):
+//   - version: int (required, 1..10)
+//   - alg: string (required, 1..64)
+//   - salt: string (required, 1..128, non-empty)
+//   - iv: string (required, 1..128, non-empty)
+//   - ciphertext: string (required, 1..900000, non-empty)
+//   - updatedAt: string (required, 0..64)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -209,6 +219,13 @@ service cloud.firestore {
              isValidString(data.updatedAt, 0, 64);
     }
 
+    function isValidAttachmentId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
     function isValidIncidentsVault(data) {
       let allowedFields = ['version', 'alg', 'salt', 'iv', 'ciphertext', 'updatedAt'];
       return hasOnlyAllowedFields(allowedFields) &&
@@ -219,6 +236,13 @@ service cloud.firestore {
              isValidString(data.iv, 0, 128) &&
              isValidString(data.ciphertext, 0, 900000) &&
              isValidString(data.updatedAt, 0, 64);
+    }
+
+    function isValidIncidentAttachment(data) {
+      return isValidIncidentsVault(data) &&
+             isValidString(data.salt, 1, 128) &&
+             isValidString(data.iv, 1, 128) &&
+             isValidString(data.ciphertext, 1, 900000);
     }
 
     // ===============================================================
@@ -281,6 +305,15 @@ service cloud.firestore {
       allow read: if isMama();
       allow create, update: if isMama() && isValidIncidentsVault(request.resource.data);
       allow delete: if false;
+
+      // 4a. Encrypted document/photo attachments for private incidents (Mamá ONLY)
+      match /attachments/{attachmentId} {
+        allow read: if isMama();
+        allow create, update: if isMama() &&
+                                 isValidAttachmentId(attachmentId) &&
+                                 isValidIncidentAttachment(request.resource.data);
+        allow delete: if isMama();
+      }
     }
 
     // ===============================================================

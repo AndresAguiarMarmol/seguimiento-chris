@@ -98,3 +98,17 @@ test('Spec 006 (RF-52 a RF-55): respaldo inmutable previo a FireDB, lectura lega
   assert.match(mainJs, /extractRecoverableLocalData/);
   assert.match(mainJs, /mergeRemoteWithLocalRecovery/);
 });
+
+test('Spec 007 (RF-56 a RF-60): incidencias soporta foto con cámara (capture) y lectura de imagen/PDF desde dispositivo (sin capture) cifrados solo para Mamá', () => {
+  assert.match(html, /id="inc-file-camera"[^>]*capture="environment"/);
+  const incGalleryMatch = html.match(/<input[^>]*id="inc-file-gallery"[^>]*>/);
+  assert.ok(incGalleryMatch, 'Debe existir input #inc-file-gallery');
+  assert.equal(/capture=/.test(incGalleryMatch[0]), false, '#inc-file-gallery NO debe tener atributo capture');
+  assert.match(incGalleryMatch[0], /application\/pdf/);
+  assert.match(mainJs, /Incidents\.validateDocumentFile\s*\(/);
+  assert.match(mainJs, /Incidents\.encryptAttachment\s*\(/);
+  assert.match(mainJs, /FirebaseStore\.saveIncidentAttachment\s*\(/);
+  assert.match(mainJs, /decryptedAttachmentCache\.clear\s*\(/);
+  const rules = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8');
+  assert.match(rules, /match\s+\/attachments\/\{attachmentId\}/);
+});

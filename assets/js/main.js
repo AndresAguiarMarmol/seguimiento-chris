@@ -38,6 +38,8 @@
   let currentReceiptDataUrl = '';
   let vaultPassphrase = ''; // Solo en memoria mientras Mamá desbloquea Incidencias
   let unlockedIncidents = null; // Array descifrado solo en memoria para Mamá
+  let pendingIncidentAttachment = null; // null | { mode: 'existing' | 'new' | 'removed', meta, dataUrl?, previousId? }
+  const decryptedAttachmentCache = new Map(); // attachmentId -> { name, mime, kind, dataUrl } solo en memoria
   let syncInFlight = false;
   let detailHasUnsyncedChanges = false;
   let activeCategoryCrudKind = 'events'; // 'events' | 'expenses'
@@ -312,6 +314,8 @@
     session = null;
     vaultPassphrase = '';
     unlockedIncidents = null;
+    pendingIncidentAttachment = null;
+    decryptedAttachmentCache.clear();
     activeTab = 'cal';
     Storage.safeRemoveLocal(KEYS.SESSION);
     document.getElementById('app-shell').classList.add('hidden');
@@ -1236,11 +1240,13 @@
     refreshIcons();
   }
 
-  function openLightbox(imgSrc, titleText) {
+  function openLightbox(imgSrc, titleText, downloadName = 'boleta-chris.jpg') {
     const dialog = document.getElementById('dialog-lightbox');
     document.getElementById('lightbox-title').textContent = titleText || 'Comprobante de boleta';
     document.getElementById('lightbox-img').src = imgSrc;
-    document.getElementById('lightbox-download').href = imgSrc;
+    const dl = document.getElementById('lightbox-download');
+    dl.href = imgSrc;
+    dl.setAttribute('download', downloadName || 'boleta-chris.jpg');
     dialog.showModal();
   }
 
@@ -1457,8 +1463,214 @@
   function lockIncidentsVault() {
     vaultPassphrase = '';
     unlockedIncidents = null;
+    pendingIncidentAttachment = null;
+    decryptedAttachmentCache.clear();
     renderIncidentsPanel();
     showToast('Bóveda de incidencias bloqueada.');
+  }
+
+  function resetIncidentFileInputs() {
+    const cam = document.getElementById('inc-file-camera');
+    const gal = document.getElementById('inc-file-gallery');
+    if (cam) cam.value = '';
+    if (gal) gal.value = '';
+  }
+
+  function renderIncidentAttachmentPreview() {
+    const wrap = document.getElementById('inc-doc-preview-wrap');
+    const imgEl = document.getElementById('inc-doc-preview-img');
+    const pdfEl = document.getElementById('inc-doc-preview-pdf');
+    const nameEl = document.getElementById('inc-doc-preview-name');
+    const metaEl = document.getElementById('inc-doc-preview-meta');
+
+    if (!pendingIncidentAttachment || pendingIncidentAttachment.mode === 'removed' || !pendingIncidentAttachment.meta) {
+      wrap.classList.add('hidden');
+      imgEl.classList.add('hidden');
+      imgEl.removeAttribute('src');
+      pdfEl.classList.add('hidden');
+      nameEl.textContent = '';
+      metaEl.textContent = '';
+      return;
+    }
+
+    const { meta, dataUrl } = pendingIncidentAttachment;
+    nameEl.textContent = meta.name || 'Documento adjunto';
+    const typeLabel = meta.kind === 'pdf' ? 'PDF cifrado' : 'Imagen cifrada';
+    metaEl.textContent = meta.size ? `${typeLabel} · ${Incidents.formatFileSize(meta.size)}` : typeLabel;
+
+    if (meta.kind === 'pdf') {
+      imgEl.classList.add('hidden');
+      imgEl.removeAttribute('src');
+      pdfEl.classList.remove('hidden');
+    } else {
+      pdfEl.classList.add('hidden');
+      const cached = dataUrl || decryptedAttachmentCache.get(meta.id)?.dataUrl || '';
+      if (cached) {
+        imgEl.src = cached;
+        imgEl.classList.remove('hidden');
+      } else {
+        imgEl.classList.add('hidden');
+      }
+    }
+
+    wrap.classList.remove('hidden');
+    refreshIcons();
+  }
+
+  function openPdfDocument(dataUrl, fileName) {
+    try {
+      const base64 = String(dataUrl).split(',')[1] || '';
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+      const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      if (!win) {
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = fileName || 'documento-incidencia.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('Documento PDF descargado.', 'success');
+      }
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (_err) {
+      showToast('No fue posible abrir el archivo PDF.', 'error');
+    }
+  }
+
+  async function loadDecryptedIncidentAttachment(attachmentMeta) {
+    if (!Incidents.hasIncidentsAccess(session) || !vaultPassphrase) {
+      throw new Error('Desbloquea la bóveda privada para ver este documento.');
+    }
+    if (!attachmentMeta || !attachmentMeta.id) {
+      throw new Error('Documento adjunto inválido.');
+    }
+    if (decryptedAttachmentCache.has(attachmentMeta.id)) {
+      return decryptedAttachmentCache.get(attachmentMeta.id);
+    }
+    const encryptedDoc = await FirebaseStore.getIncidentAttachment(attachmentMeta.id);
+    if (!encryptedDoc) {
+      throw new Error('No se encontró el documento cifrado en FireDB.');
+    }
+    const decrypted = await Incidents.decryptAttachment(encryptedDoc, vaultPassphrase);
+    decryptedAttachmentCache.set(attachmentMeta.id, decrypted);
+    return decrypted;
+  }
+
+  async function openIncidentAttachmentViewer(attachmentMeta, incidentTitle) {
+    if (!Incidents.hasIncidentsAccess(session) || !attachmentMeta || !attachmentMeta.id) return;
+    try {
+      if (!decryptedAttachmentCache.has(attachmentMeta.id)) {
+        showToast('Descifrando documento privado...', 'info');
+      }
+      const doc = await loadDecryptedIncidentAttachment(attachmentMeta);
+      const label = incidentTitle ? `${incidentTitle} · ${doc.name}` : doc.name;
+      if (doc.kind === 'pdf') {
+        openPdfDocument(doc.dataUrl, doc.name);
+      } else {
+        openLightbox(doc.dataUrl, label, doc.name || 'documento-incidencia.jpg');
+      }
+    } catch (err) {
+      showToast(err?.message || 'No fue posible abrir el documento adjunto.', 'error');
+    }
+  }
+
+  function handleIncidentFileChange(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
+    const check = Incidents.validateDocumentFile(file);
+    if (!check.valid) {
+      resetIncidentFileInputs();
+      showToast(check.error, 'error');
+      return;
+    }
+
+    const previousId = pendingIncidentAttachment?.previousId || pendingIncidentAttachment?.meta?.id || null;
+
+    if (check.kind === 'pdf') {
+      const reader = new FileReader();
+      reader.onerror = () => {
+        resetIncidentFileInputs();
+        showToast('No fue posible leer el archivo PDF seleccionado.', 'error');
+      };
+      reader.onload = (ev) => {
+        const dataUrl = String(ev.target.result || '');
+        if (!dataUrl.startsWith('data:application/pdf;base64,')) {
+          resetIncidentFileInputs();
+          showToast('El archivo seleccionado no es un PDF válido.', 'error');
+          return;
+        }
+        const newId = Incidents.generateAttachmentId(Date.now());
+        pendingIncidentAttachment = {
+          mode: 'new',
+          previousId,
+          dataUrl,
+          meta: Incidents.normalizeAttachmentMeta({
+            id: newId,
+            name: file.name || 'documento.pdf',
+            mime: 'application/pdf',
+            kind: 'pdf',
+            size: file.size
+          })
+        };
+        renderIncidentAttachmentPreview();
+        resetIncidentFileInputs();
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => {
+      resetIncidentFileInputs();
+      showToast('No fue posible leer la imagen seleccionada.', 'error');
+    };
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => {
+        resetIncidentFileInputs();
+        showToast('La imagen está dañada o en un formato no soportado por el navegador.', 'error');
+      };
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxDim = Incidents.DOC_IMAGE_MAX_DIM || 1200;
+        const largest = Math.max(img.width, img.height) || 1;
+        const scale = Math.min(1, maxDim / largest);
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        let dataUrl = canvas.toDataURL('image/jpeg', Incidents.DOC_IMAGE_QUALITY || 0.78);
+        if (dataUrl.length > 620 * 1024) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.62);
+        }
+        const approxBytes = Math.round((dataUrl.length * 3) / 4);
+        const rawName = String(file.name || 'documento.jpg').replace(/\.[^.]+$/, '') + '.jpg';
+        const newId = Incidents.generateAttachmentId(Date.now());
+        pendingIncidentAttachment = {
+          mode: 'new',
+          previousId,
+          dataUrl,
+          meta: Incidents.normalizeAttachmentMeta({
+            id: newId,
+            name: rawName,
+            mime: 'image/jpeg',
+            kind: 'image',
+            size: approxBytes
+          })
+        };
+        renderIncidentAttachmentPreview();
+        resetIncidentFileInputs();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
   }
 
   function renderIncidentsList() {
@@ -1514,6 +1726,31 @@
         info.appendChild(notesEl);
       }
 
+      if (inc.attachment && inc.attachment.id) {
+        const docWrap = document.createElement('div');
+        docWrap.className = 'pt-2 no-print';
+
+        const docBtn = document.createElement('button');
+        docBtn.type = 'button';
+        docBtn.className = 'btn-base btn-soft text-xs max-w-full';
+        docBtn.setAttribute('aria-label', `Ver documento adjunto ${inc.attachment.name || ''}`);
+
+        const docIcon = document.createElement('i');
+        docIcon.setAttribute('data-lucide', inc.attachment.kind === 'pdf' ? 'file-text' : 'paperclip');
+        docIcon.className = 'w-3.5 h-3.5 flex-shrink-0';
+        docBtn.appendChild(docIcon);
+
+        const docLabel = document.createElement('span');
+        docLabel.className = 'truncate';
+        const prefix = inc.attachment.kind === 'pdf' ? 'Ver PDF' : 'Ver foto';
+        docLabel.textContent = `${prefix}: ${inc.attachment.name || 'Documento'}`;
+        docBtn.appendChild(docLabel);
+
+        docBtn.addEventListener('click', () => openIncidentAttachmentViewer(inc.attachment, inc.title));
+        docWrap.appendChild(docBtn);
+        info.appendChild(docWrap);
+      }
+
       card.appendChild(info);
 
       const actions = document.createElement('div');
@@ -1559,6 +1796,33 @@
     document.getElementById('inc-type').value = editing ? editing.type : 'Retraso';
     document.getElementById('inc-title').value = editing ? editing.title : '';
     document.getElementById('inc-notes').value = editing ? editing.notes : '';
+    resetIncidentFileInputs();
+
+    if (editing && editing.attachment && editing.attachment.id) {
+      pendingIncidentAttachment = {
+        mode: 'existing',
+        meta: Incidents.normalizeAttachmentMeta(editing.attachment),
+        dataUrl: decryptedAttachmentCache.get(editing.attachment.id)?.dataUrl || '',
+        previousId: editing.attachment.id
+      };
+      renderIncidentAttachmentPreview();
+
+      if (pendingIncidentAttachment.meta.kind === 'image' && !pendingIncidentAttachment.dataUrl) {
+        const targetId = editing.attachment.id;
+        loadDecryptedIncidentAttachment(pendingIncidentAttachment.meta)
+          .then((doc) => {
+            if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'existing' && pendingIncidentAttachment.meta?.id === targetId) {
+              pendingIncidentAttachment.dataUrl = doc.dataUrl;
+              renderIncidentAttachmentPreview();
+            }
+          })
+          .catch(() => {});
+      }
+    } else {
+      pendingIncidentAttachment = null;
+      renderIncidentAttachmentPreview();
+    }
+
     dialog.showModal();
   }
 
@@ -1591,6 +1855,44 @@
       return;
     }
 
+    let attachmentMeta = null;
+    let attachmentIdToDelete = null;
+
+    if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'new') {
+      try {
+        const meta = pendingIncidentAttachment.meta;
+        const encryptedDoc = await Incidents.encryptAttachment(
+          {
+            name: meta.name,
+            mime: meta.mime,
+            kind: meta.kind,
+            dataUrl: pendingIncidentAttachment.dataUrl
+          },
+          vaultPassphrase
+        );
+        await FirebaseStore.saveIncidentAttachment(meta.id, encryptedDoc);
+        decryptedAttachmentCache.set(meta.id, {
+          name: meta.name,
+          mime: meta.mime,
+          kind: meta.kind,
+          dataUrl: pendingIncidentAttachment.dataUrl
+        });
+        attachmentMeta = meta;
+        if (pendingIncidentAttachment.previousId && pendingIncidentAttachment.previousId !== meta.id) {
+          attachmentIdToDelete = pendingIncidentAttachment.previousId;
+        }
+      } catch (err) {
+        errEl.textContent = err?.message || 'No fue posible cifrar y guardar el documento adjunto.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+    } else if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'existing') {
+      attachmentMeta = pendingIncidentAttachment.meta;
+    } else if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'removed') {
+      attachmentMeta = null;
+      attachmentIdToDelete = pendingIncidentAttachment.previousId || null;
+    }
+
     if (editId) {
       const idx = unlockedIncidents.findIndex((x) => String(x.id) === editId);
       if (idx !== -1) {
@@ -1600,17 +1902,29 @@
           type: payload.type,
           title: payload.title.trim(),
           notes: payload.notes.trim(),
+          attachment: attachmentMeta,
           updatedAt: new Date().toISOString()
         };
       }
       showToast('Incidencia actualizada y cifrada.', 'success');
     } else {
-      const created = Incidents.createIncident(payload, session, new Date(), Date.now());
+      const created = Incidents.createIncident(
+        { ...payload, attachment: attachmentMeta },
+        session,
+        new Date(),
+        Date.now()
+      );
       unlockedIncidents.unshift(created);
       showToast('Incidencia guardada de forma cifrada.', 'success');
     }
 
     await persistEncryptedIncidents();
+    if (attachmentIdToDelete) {
+      decryptedAttachmentCache.delete(attachmentIdToDelete);
+      runFireWrite(() => FirebaseStore.deleteIncidentAttachment(attachmentIdToDelete));
+    }
+    pendingIncidentAttachment = null;
+    resetIncidentFileInputs();
     document.getElementById('dialog-incident').close();
     renderIncidentsList();
   }
@@ -1621,6 +1935,10 @@
     if (!confirmed) return;
     unlockedIncidents = unlockedIncidents.filter((x) => x.id !== inc.id);
     await persistEncryptedIncidents();
+    if (inc.attachment && inc.attachment.id) {
+      decryptedAttachmentCache.delete(inc.attachment.id);
+      runFireWrite(() => FirebaseStore.deleteIncidentAttachment(inc.attachment.id));
+    }
     renderIncidentsList();
     showToast('Incidencia eliminada.');
   }
@@ -2062,6 +2380,34 @@
     });
     document.getElementById('filter-inc-type').addEventListener('change', renderIncidentsList);
     document.getElementById('search-inc').addEventListener('input', renderIncidentsList);
+    document.getElementById('inc-file-camera').addEventListener('change', handleIncidentFileChange);
+    document.getElementById('inc-file-gallery').addEventListener('change', handleIncidentFileChange);
+    document.getElementById('inc-doc-preview-img').addEventListener('click', () => {
+      if (!pendingIncidentAttachment || !pendingIncidentAttachment.meta) return;
+      if (pendingIncidentAttachment.mode === 'new' && pendingIncidentAttachment.dataUrl) {
+        openLightbox(pendingIncidentAttachment.dataUrl, pendingIncidentAttachment.meta.name, pendingIncidentAttachment.meta.name);
+      } else if (pendingIncidentAttachment.mode === 'existing') {
+        openIncidentAttachmentViewer(pendingIncidentAttachment.meta, document.getElementById('inc-title').value || 'Documento adjunto');
+      }
+    });
+    document.getElementById('btn-preview-inc-doc').addEventListener('click', () => {
+      if (!pendingIncidentAttachment || !pendingIncidentAttachment.meta) return;
+      if (pendingIncidentAttachment.mode === 'new' && pendingIncidentAttachment.dataUrl) {
+        if (pendingIncidentAttachment.meta.kind === 'pdf') {
+          openPdfDocument(pendingIncidentAttachment.dataUrl, pendingIncidentAttachment.meta.name);
+        } else {
+          openLightbox(pendingIncidentAttachment.dataUrl, pendingIncidentAttachment.meta.name, pendingIncidentAttachment.meta.name);
+        }
+      } else if (pendingIncidentAttachment.mode === 'existing') {
+        openIncidentAttachmentViewer(pendingIncidentAttachment.meta, document.getElementById('inc-title').value || 'Documento adjunto');
+      }
+    });
+    document.getElementById('btn-remove-inc-doc').addEventListener('click', () => {
+      const previousId = pendingIncidentAttachment?.previousId || (pendingIncidentAttachment?.mode === 'existing' ? pendingIncidentAttachment.meta?.id : null);
+      pendingIncidentAttachment = previousId ? { mode: 'removed', meta: null, previousId } : null;
+      resetIncidentFileInputs();
+      renderIncidentAttachmentPreview();
+    });
     document.getElementById('form-incident').addEventListener('submit', handleSaveIncident);
 
     // Configuración FireDB y Respaldo

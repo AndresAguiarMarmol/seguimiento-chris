@@ -124,3 +124,21 @@ test('RF-53 y RNF-12: mergeRemoteWithLocalRecovery nunca borra registros locales
   assert.equal(missing.length, 1);
   assert.equal(missing[0].id, 2);
 });
+
+test('RF-58: normalizeAttachmentDoc y funciones de adjuntos cifrados en FireDB cumplen esquema y tope 900 KB', () => {
+  assert.equal(typeof fbStore.saveIncidentAttachment, 'function');
+  assert.equal(typeof fbStore.getIncidentAttachment, 'function');
+  assert.equal(typeof fbStore.deleteIncidentAttachment, 'function');
+
+  const doc = fbStore.normalizeAttachmentDoc({
+    version: 1,
+    alg: 'AES-GCM-256',
+    salt: 'c2FsdA==',
+    iv: 'aXY=',
+    ciphertext: 'Y2lwaGVy',
+    extraUnknown: 'drop-me'
+  });
+  assert.deepEqual(Object.keys(doc).sort(), ['alg', 'ciphertext', 'iv', 'salt', 'updatedAt', 'version']);
+  assert.equal('extraUnknown' in doc, false);
+  assert.equal(fbStore.validateDocByteSize(doc).valid, true);
+});

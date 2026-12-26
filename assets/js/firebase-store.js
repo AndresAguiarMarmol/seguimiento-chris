@@ -113,6 +113,10 @@
     };
   }
 
+  function normalizeAttachmentDoc(payload) {
+    return normalizeVaultDoc(payload);
+  }
+
   function validateDocByteSize(obj) {
     const json = JSON.stringify(obj || {});
     const bytes = typeof TextEncoder !== 'undefined'
@@ -360,6 +364,38 @@
     await sdk.fsMod.setDoc(sdk.fsMod.doc(db, 'private_vault', 'incidents'), clean);
   }
 
+  async function saveIncidentAttachment(attachmentId, payload) {
+    if (!db || !sdk) return;
+    const safeId = String(attachmentId || '').trim();
+    if (!safeId) throw new Error('Identificador de documento inválido.');
+    const clean = normalizeAttachmentDoc(payload);
+    const sizeCheck = validateDocByteSize(clean);
+    if (!sizeCheck.valid) throw new Error(sizeCheck.error);
+    await sdk.fsMod.setDoc(
+      sdk.fsMod.doc(db, 'private_vault', 'incidents', 'attachments', safeId),
+      clean
+    );
+  }
+
+  async function getIncidentAttachment(attachmentId) {
+    if (!db || !sdk) return null;
+    const safeId = String(attachmentId || '').trim();
+    if (!safeId) return null;
+    const snap = await sdk.fsMod.getDoc(
+      sdk.fsMod.doc(db, 'private_vault', 'incidents', 'attachments', safeId)
+    );
+    return snap.exists() ? snap.data() : null;
+  }
+
+  async function deleteIncidentAttachment(attachmentId) {
+    if (!db || !sdk) return;
+    const safeId = String(attachmentId || '').trim();
+    if (!safeId) return;
+    await sdk.fsMod.deleteDoc(
+      sdk.fsMod.doc(db, 'private_vault', 'incidents', 'attachments', safeId)
+    );
+  }
+
   async function migrateLocalData({ events = [], expenses = [], categories = null, incidentsEncrypted = null, isMama = false, userEmail = '' }) {
     let uploaded = 0;
     const normEmail = String(userEmail || '').trim().toLowerCase();
@@ -398,6 +434,7 @@
     normalizeExpenseDoc,
     normalizeCategoriesDoc,
     normalizeVaultDoc,
+    normalizeAttachmentDoc,
     buildMarvinRoutinePatch,
     validateDocByteSize,
     extractRecoverableLocalData,
@@ -415,6 +452,9 @@
     deleteExpense,
     saveCategories,
     saveIncidentsVault,
+    saveIncidentAttachment,
+    getIncidentAttachment,
+    deleteIncidentAttachment,
     migrateLocalData
   };
 });

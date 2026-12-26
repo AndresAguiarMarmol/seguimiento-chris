@@ -527,6 +527,39 @@
         <label for="inc-notes" class="block text-xs font-bold mb-1" style="color: var(--text-secondary);">Notas detalladas</label>
         <textarea id="inc-notes" rows="4" placeholder="Detalles, acuerdos o antecedentes..." class="field-input"></textarea>
       </div>
+
+      <div>
+        <span class="block text-xs font-bold mb-1.5" style="color: var(--text-secondary);">Documento o foto de respaldo (opcional)</span>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label for="inc-file-camera" class="btn-base btn-soft touch-target w-full cursor-pointer">
+            <i data-lucide="camera" class="w-4 h-4"></i>
+            <span>Tomar foto</span>
+            <input id="inc-file-camera" type="file" accept="image/*" capture="environment" class="visually-hidden">
+          </label>
+          <label for="inc-file-gallery" class="btn-base btn-soft touch-target w-full cursor-pointer">
+            <i data-lucide="file-up" class="w-4 h-4"></i>
+            <span>Elegir del dispositivo</span>
+            <input id="inc-file-gallery" type="file" accept="image/*,application/pdf,.pdf" class="visually-hidden">
+          </label>
+        </div>
+        <p class="text-[11px] mt-1" style="color: var(--text-secondary);">Toma una foto a un documento o elige una imagen (máx. 15 MB) o PDF (máx. 500 KB) de tu dispositivo. Se cifra solo para Mamá.</p>
+        <div id="inc-doc-preview-wrap" class="hidden mt-2.5 flex items-center gap-3">
+          <img id="inc-doc-preview-img" alt="Vista previa del documento adjunto" class="receipt-thumb hidden">
+          <div id="inc-doc-preview-pdf" class="hidden w-16 h-16 rounded-xl flex flex-col items-center justify-center flex-shrink-0 border" style="background: var(--danger-soft); color: var(--danger-color); border-color: var(--border-color);">
+            <i data-lucide="file-text" class="w-6 h-6"></i>
+            <span class="text-[10px] font-extrabold mt-0.5">PDF</span>
+          </div>
+          <div class="min-w-0 flex-1 space-y-1">
+            <p id="inc-doc-preview-name" class="text-xs font-semibold truncate"></p>
+            <p id="inc-doc-preview-meta" class="text-[11px]" style="color: var(--text-secondary);"></p>
+            <div class="flex items-center gap-2 pt-0.5">
+              <button id="btn-preview-inc-doc" type="button" class="btn-base btn-soft text-xs">Ver</button>
+              <button id="btn-remove-inc-doc" type="button" class="btn-base btn-danger-soft text-xs">Quitar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <p id="inc-error" class="hidden text-xs font-semibold px-3 py-2 rounded-lg" style="background: var(--danger-soft); color: var(--danger-color);" role="alert"></p>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" data-close-dialog="dialog-incident" class="btn-base btn-soft">Cancelar</button>

@@ -87,12 +87,13 @@
   }
 
   function buildIncidentsRows(incidents) {
-    const header = ['Fecha', 'Tipo', 'Incidencia', 'Notas detalladas'];
+    const header = ['Fecha', 'Tipo', 'Incidencia', 'Notas detalladas', 'Documento adjunto'];
     const body = (incidents || []).map((i) => [
       i.date || '',
       i.type || '',
       i.title || '',
-      i.notes || ''
+      i.notes || '',
+      i.attachment && i.attachment.id ? (i.attachment.name || 'Si') : 'No'
     ]);
     return [header, ...body];
   }

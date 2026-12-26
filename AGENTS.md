@@ -19,7 +19,7 @@ Guía obligatoria para agentes de IA que trabajen en este proyecto.
 Aplicación web de coparentalidad y seguimiento infantil para **Chris**: gestión de calendario y actividades recurrentes, registro de rutinas diarias (dientes, comida, siesta, baño, tareas, remedios), control de boletas y gastos en CLP con foto de comprobante (cámara o galería), y bitácora privada de incidencias.
 
 ### Control de acceso por correo y roles (Firebase Auth + `firestore.rules`)
-- **Perfil Mamá (`mama`):** exclusivo de `mariamaguiar23@gmail.com` (Google Sign-In verificado). Acceso completo a Calendario (CRUD + recurrencias + exportar CSV), Rutinas, Categorías CRUD, Gastos (CRUD total + exportar CSV), Incidencias privadas (`private_vault/incidents` + cifrado AES-GCM + exportar CSV) y selector para alternar a **Vista Papá (Marvin)**.
+- **Perfil Mamá (`mama`):** exclusivo de `mariamaguiar23@gmail.com` (Google Sign-In verificado). Acceso completo a Calendario (CRUD + recurrencias + exportar CSV), Rutinas, Categorías CRUD, Gastos (CRUD total + exportar CSV), Incidencias privadas (`private_vault/incidents` + adjuntos cifrados en `private_vault/incidents/attachments/{id}` con AES-GCM desde cámara o dispositivo + exportar CSV) y selector para alternar a **Vista Papá (Marvin)**.
 - **Perfil Papá / Marvin (`papa`):** accesible por `mcardenasing@gmail.com` (y por `mariamaguiar23@gmail.com` en modo vista Papá). Horarios protegidos (solo lectura de agenda, sin exportar calendario), puede marcar rutinas y completar detalles/notas (`patchEventRoutines`), registrar boletas de gastos, editar/eliminar **solo sus propias boletas** y exportar Excel de Gastos. **Sin acceso alguno a Incidencias ni a CRUD de categorías** (bloqueado tanto en UI como en servidor por `firestore.rules`).
 
 ---
@@ -33,7 +33,7 @@ Aplicación web de coparentalidad y seguimiento infantil para **Chris**: gestió
   - `assets/js/categories.js`: Lógica pura CRUD de categorías de Calendario y Boletas/Gastos (solo `mama`, anti-duplicados, reasignación segura a `Otro`).
   - `assets/js/events.js`: Lógica pura de actividades, recurrencias, rutinas y resumen WhatsApp.
   - `assets/js/expenses.js`: Lógica pura de gastos CLP, estadísticas, permisos por propietario y validación de imágenes.
-  - `assets/js/incidents.js`: Lógica pura de incidencias privadas (solo `mama`) y cifrado AES-GCM.
+  - `assets/js/incidents.js`: Lógica pura de incidencias privadas (solo `mama`), validación de documentos adjuntos (imágenes/PDF) y cifrado AES-GCM.
   - `assets/js/storage.js`: Helpers de almacenamiento local (`localStorage`), fusión por timestamp y reconciliación anti-sobrescritura.
   - `assets/js/firebase-config.js`: Configuración pública del Web App Firebase (`seguimiento-chris-app`).
   - `assets/js/firebase-store.js`: Adaptador Cloud Firestore + Firebase Auth (Google Sign-In, `onSnapshot` tiempo real, escrituras atómicas por documento, `patchEventRoutines` y migración local).
@@ -59,6 +59,7 @@ Aplicación web de coparentalidad y seguimiento infantil para **Chris**: gestió
 7. **Escritura fluida durante sincronización:** Escribir en los campos de comida, siesta y notas con FireDB conectado y confirmar que el cursor/foco nunca se pierde al escribir ni al llegar cambios en tiempo real (`blur` + `renderPreservingFocus`).
 8. **CRUD de Categorías (clic derecho / botón ⚙️):** En Modo Mamá, abrir *Nueva actividad* y *Registrar boleta/gasto*, hacer clic derecho sobre el campo Categoría (o pulsar ⚙️) y comprobar creación, edición, protección de `Otro` y reasignación a `Otro` al eliminar; en Vista Papá (Marvin), confirmar que el gestor de categorías no está disponible.
 9. **Rescate anti-sobrescritura:** Verificar en Configuración (⚙️) el resumen de respaldo local (`chris_pre_firedb_backup_v1` / `chris_app_v1`) y que los registros previos nunca sean borrados por un snapshot inicial vacío.
+10. **Documentos en Incidencias (solo Mamá):** Desbloquear la bóveda con `mariamaguiar23@gmail.com`, crear/editar una incidencia adjuntando una foto con **Tomar foto** o una imagen/PDF con **Elegir del dispositivo**, comprobar vista previa, apertura desde la tarjeta (lightbox para imágenes / visor o descarga para PDF), reemplazo/eliminación y verificar que en Vista Papá / Marvin no existe acceso alguno.
 
 ---
 
