@@ -62,7 +62,7 @@ test('Spec 002 (RF-29 a RF-33): preservación de foco, sync en blur, cola serial
 });
 
 test('Spec 003 (RF-34 a RF-41): modal CRUD de categorías, clic derecho (contextmenu) y carga de categories.js', () => {
-  assert.ok(html.includes('<script src="assets/js/categories.js"></script>'));
+  assert.match(html, /<script src="assets\/js\/categories\.js(\?v=[^"]+)?"><\/script>/);
   assert.ok(html.includes('id="dialog-categories"'));
   assert.ok(html.includes('id="btn-manage-ev-cats"'));
   assert.ok(html.includes('id="btn-manage-gas-cats"'));
@@ -79,8 +79,8 @@ test('Spec 004 (RF-42 a RF-45): comprobante soporta cámara (capture) y memoria 
 });
 
 test('Spec 005 (RF-46 a RF-51): carga de FireDB (firebase-config/firebase-store), Google Sign-In y firestore.rules', () => {
-  assert.ok(html.includes('<script src="assets/js/firebase-config.js"></script>'));
-  assert.ok(html.includes('<script src="assets/js/firebase-store.js"></script>'));
+  assert.match(html, /<script src="assets\/js\/firebase-config\.js(\?v=[^"]+)?"><\/script>/);
+  assert.match(html, /<script src="assets\/js\/firebase-store\.js(\?v=[^"]+)?"><\/script>/);
   assert.ok(html.includes('id="btn-google-signin"'));
   assert.ok(fs.existsSync(path.join(rootDir, 'firestore.rules')));
   assert.ok(fs.existsSync(path.join(rootDir, 'firebase.json')));
@@ -111,4 +111,18 @@ test('Spec 007 (RF-56 a RF-60): incidencias soporta foto con cámara (capture) y
   assert.match(mainJs, /decryptedAttachmentCache\.clear\s*\(/);
   const rules = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8');
   assert.match(rules, /match\s+\/attachments\/\{attachmentId\}/);
+});
+
+test('Spec 007 Hotfix (RF-61): botones Guardar y Cancelar en Incidencias tienen delegación, limpieza, guardado no bloqueante y cache-busting', () => {
+  assert.ok(html.includes('id="btn-cancel-inc"'));
+  assert.ok(html.includes('id="btn-save-inc"'));
+  assert.match(html, /id="inc-file-camera"[^>]*class="[^"]*file-input-hidden/);
+  assert.match(html, /id="inc-file-gallery"[^>]*class="[^"]*file-input-hidden/);
+  assert.match(html, /<script src="assets\/js\/incidents\.js\?v=[^"]+"><\/script>/);
+  assert.match(html, /<script src="assets\/js\/main\.js\?v=[^"]+"><\/script>/);
+  assert.match(css, /\.file-input-hidden\s*\{/);
+  assert.match(css, /\.dialog-actions-sticky\s*\{/);
+  assert.match(mainJs, /closest\(['"]\[data-close-dialog\]['"]\)/);
+  assert.match(mainJs, /function\s+setIncidentSaveBusy\s*\(/);
+  assert.match(mainJs, /onById\(['"]btn-cancel-inc['"]/);
 });

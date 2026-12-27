@@ -21,6 +21,7 @@
   - Al reemplazar o quitar un adjunto al editar, o al eliminar la incidencia completa, el documento cifrado anterior deberá eliminarse de `private_vault/incidents/attachments/{attachmentId}`.
   - Al bloquear la bóveda o cerrar sesión, la caché en memoria de adjuntos descifrados deberá vaciarse inmediatamente.
 - **RF-60 (Retrocompatibilidad y exportación CSV):** Las incidencias históricas sin campo `attachment` deberán mostrarse, editarse y exportarse sin errores. `buildIncidentsRows` en `assets/js/export.js` añadirá la columna `'Documento adjunto'` indicando el nombre del archivo adjunto o `'No'`.
+- **RF-61 (Resiliencia de botones Guardar y Cancelar en modal de Incidencias):** Cuando Mamá pulse **Cancelar** (`#btn-cancel-inc`) o el botón cerrar (`[data-close-dialog]`), el modal `#dialog-incident` deberá cerrarse siempre de inmediato mediante delegación de eventos (`closest('[data-close-dialog]')`) y limpiar el estado temporal (`pendingIncidentAttachment`, `isSavingIncident`, inputs de archivo). Al pulsar **Guardar incidencia** (`#btn-save-inc`), el sistema cifrará el adjunto y la bóveda en cliente dentro de `try/catch/finally` con indicador `Guardando...`, cerrará el modal de inmediato y sincronizará con FireDB en segundo plano sin bloquear la interfaz por red lenta o modo offline; además los scripts/CSS incluirán `?v=` para evitar desincronización de caché en GitHub Pages y los `<input type="file">` usarán `.file-input-hidden` para no alterar el layout al tomar foco.
 
 ---
 

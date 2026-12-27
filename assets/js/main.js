@@ -39,6 +39,7 @@
   let vaultPassphrase = ''; // Solo en memoria mientras Mamá desbloquea Incidencias
   let unlockedIncidents = null; // Array descifrado solo en memoria para Mamá
   let pendingIncidentAttachment = null; // null | { mode: 'existing' | 'new' | 'removed', meta, dataUrl?, previousId? }
+  let isSavingIncident = false;
   const decryptedAttachmentCache = new Map(); // attachmentId -> { name, mime, kind, dataUrl } solo en memoria
   let syncInFlight = false;
   let detailHasUnsyncedChanges = false;
@@ -184,12 +185,24 @@
   // =========================================================================
   // MODALES NATIVOS <dialog> Y CONFIRMACIÓN
   // =========================================================================
+  function onById(id, eventName, handler) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener(eventName, handler);
+    }
+  }
+
   function setupDialogFallbacks() {
-    document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const dialog = document.getElementById(btn.getAttribute('data-close-dialog'));
-        if (dialog && dialog.open) dialog.close();
-      });
+    // Delegación global: captura clicks incluso en iconos SVG internos tras lucide.createIcons()
+    document.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-close-dialog]') : null;
+      if (!btn) return;
+      const dialogId = btn.getAttribute('data-close-dialog');
+      const dialog = dialogId ? document.getElementById(dialogId) : null;
+      if (dialog && dialog.open) {
+        e.preventDefault();
+        dialog.close();
+      }
     });
 
     // Fallback de light-dismiss para navegadores sin `closedBy` (ej. Safari)
@@ -1786,9 +1799,29 @@
     refreshIcons();
   }
 
+  function setIncidentSaveBusy(busy) {
+    isSavingIncident = Boolean(busy);
+    const saveBtn = document.getElementById('btn-save-inc');
+    if (saveBtn) {
+      saveBtn.disabled = isSavingIncident;
+      saveBtn.textContent = isSavingIncident ? 'Guardando...' : 'Guardar incidencia';
+    }
+  }
+
+  function closeIncidentModal() {
+    const dialog = document.getElementById('dialog-incident');
+    setIncidentSaveBusy(false);
+    pendingIncidentAttachment = null;
+    resetIncidentFileInputs();
+    if (dialog && dialog.open) {
+      dialog.close();
+    }
+  }
+
   function openIncidentModal(editing = null) {
     if (!Incidents.hasIncidentsAccess(session) || unlockedIncidents === null) return;
     const dialog = document.getElementById('dialog-incident');
+    setIncidentSaveBusy(false);
     document.getElementById('inc-error').classList.add('hidden');
     document.getElementById('dialog-incident-title').textContent = editing ? 'Editar incidencia privada' : 'Nueva incidencia privada';
     document.getElementById('inc-id').value = editing ? String(editing.id) : '';
@@ -1835,7 +1868,11 @@
 
   async function handleSaveIncident(e) {
     e.preventDefault();
-    if (!Incidents.hasIncidentsAccess(session) || unlockedIncidents === null) return;
+    if (isSavingIncident) return;
+    if (!Incidents.hasIncidentsAccess(session) || unlockedIncidents === null) {
+      showToast('Desbloquea la bóveda privada para guardar incidencias.', 'error');
+      return;
+    }
 
     const errEl = document.getElementById('inc-error');
     errEl.classList.add('hidden');
@@ -1855,11 +1892,13 @@
       return;
     }
 
-    let attachmentMeta = null;
-    let attachmentIdToDelete = null;
+    setIncidentSaveBusy(true);
+    try {
+      let attachmentMeta = null;
+      let attachmentIdToDelete = null;
+      let newAttachmentToUpload = null;
 
-    if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'new') {
-      try {
+      if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'new') {
         const meta = pendingIncidentAttachment.meta;
         const encryptedDoc = await Incidents.encryptAttachment(
           {
@@ -1870,63 +1909,82 @@
           },
           vaultPassphrase
         );
-        await FirebaseStore.saveIncidentAttachment(meta.id, encryptedDoc);
         decryptedAttachmentCache.set(meta.id, {
           name: meta.name,
           mime: meta.mime,
           kind: meta.kind,
           dataUrl: pendingIncidentAttachment.dataUrl
         });
+        newAttachmentToUpload = { id: meta.id, encryptedDoc };
         attachmentMeta = meta;
         if (pendingIncidentAttachment.previousId && pendingIncidentAttachment.previousId !== meta.id) {
           attachmentIdToDelete = pendingIncidentAttachment.previousId;
         }
-      } catch (err) {
-        errEl.textContent = err?.message || 'No fue posible cifrar y guardar el documento adjunto.';
-        errEl.classList.remove('hidden');
-        return;
+      } else if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'existing') {
+        attachmentMeta = pendingIncidentAttachment.meta;
+      } else if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'removed') {
+        attachmentMeta = null;
+        attachmentIdToDelete = pendingIncidentAttachment.previousId || null;
       }
-    } else if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'existing') {
-      attachmentMeta = pendingIncidentAttachment.meta;
-    } else if (pendingIncidentAttachment && pendingIncidentAttachment.mode === 'removed') {
-      attachmentMeta = null;
-      attachmentIdToDelete = pendingIncidentAttachment.previousId || null;
-    }
 
-    if (editId) {
-      const idx = unlockedIncidents.findIndex((x) => String(x.id) === editId);
-      if (idx !== -1) {
-        unlockedIncidents[idx] = {
-          ...unlockedIncidents[idx],
-          date: payload.date,
-          type: payload.type,
-          title: payload.title.trim(),
-          notes: payload.notes.trim(),
-          attachment: attachmentMeta,
-          updatedAt: new Date().toISOString()
-        };
+      if (editId) {
+        const idx = unlockedIncidents.findIndex((x) => String(x.id) === editId);
+        if (idx !== -1) {
+          unlockedIncidents[idx] = {
+            ...unlockedIncidents[idx],
+            date: payload.date,
+            type: payload.type,
+            title: payload.title.trim(),
+            notes: payload.notes.trim(),
+            attachment: attachmentMeta,
+            updatedAt: new Date().toISOString()
+          };
+        }
+      } else {
+        const created = Incidents.createIncident(
+          { ...payload, attachment: attachmentMeta },
+          session,
+          new Date(),
+          Date.now()
+        );
+        unlockedIncidents.unshift(created);
       }
-      showToast('Incidencia actualizada y cifrada.', 'success');
-    } else {
-      const created = Incidents.createIncident(
-        { ...payload, attachment: attachmentMeta },
-        session,
-        new Date(),
-        Date.now()
+
+      appData.incidentsEncrypted = await Incidents.encryptIncidents(unlockedIncidents, vaultPassphrase);
+      saveCache(true);
+
+      if (attachmentIdToDelete) {
+        decryptedAttachmentCache.delete(attachmentIdToDelete);
+      }
+
+      const vaultSnapshot = appData.incidentsEncrypted;
+      runFireWrite(async () => {
+        if (newAttachmentToUpload) {
+          await FirebaseStore.saveIncidentAttachment(
+            newAttachmentToUpload.id,
+            newAttachmentToUpload.encryptedDoc
+          );
+        }
+        await FirebaseStore.saveIncidentsVault(vaultSnapshot);
+        if (attachmentIdToDelete) {
+          await FirebaseStore.deleteIncidentAttachment(attachmentIdToDelete);
+        }
+      });
+
+      closeIncidentModal();
+      renderIncidentsList();
+      showToast(
+        editId ? 'Incidencia actualizada y cifrada.' : 'Incidencia guardada de forma cifrada.',
+        'success'
       );
-      unlockedIncidents.unshift(created);
-      showToast('Incidencia guardada de forma cifrada.', 'success');
+    } catch (err) {
+      const msg = err?.message || 'No fue posible cifrar y guardar la incidencia.';
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+      showToast(msg, 'error');
+    } finally {
+      setIncidentSaveBusy(false);
     }
-
-    await persistEncryptedIncidents();
-    if (attachmentIdToDelete) {
-      decryptedAttachmentCache.delete(attachmentIdToDelete);
-      runFireWrite(() => FirebaseStore.deleteIncidentAttachment(attachmentIdToDelete));
-    }
-    pendingIncidentAttachment = null;
-    resetIncidentFileInputs();
-    document.getElementById('dialog-incident').close();
-    renderIncidentsList();
   }
 
   async function deleteIncident(inc) {
@@ -2378,11 +2436,11 @@
       Exporter.triggerCsvDownload('incidencias-chris.csv', Exporter.buildIncidentsRows(unlockedIncidents));
       showToast('Incidencias exportadas a Excel (CSV).', 'success');
     });
-    document.getElementById('filter-inc-type').addEventListener('change', renderIncidentsList);
-    document.getElementById('search-inc').addEventListener('input', renderIncidentsList);
-    document.getElementById('inc-file-camera').addEventListener('change', handleIncidentFileChange);
-    document.getElementById('inc-file-gallery').addEventListener('change', handleIncidentFileChange);
-    document.getElementById('inc-doc-preview-img').addEventListener('click', () => {
+    onById('filter-inc-type', 'change', renderIncidentsList);
+    onById('search-inc', 'input', renderIncidentsList);
+    onById('inc-file-camera', 'change', handleIncidentFileChange);
+    onById('inc-file-gallery', 'change', handleIncidentFileChange);
+    onById('inc-doc-preview-img', 'click', () => {
       if (!pendingIncidentAttachment || !pendingIncidentAttachment.meta) return;
       if (pendingIncidentAttachment.mode === 'new' && pendingIncidentAttachment.dataUrl) {
         openLightbox(pendingIncidentAttachment.dataUrl, pendingIncidentAttachment.meta.name, pendingIncidentAttachment.meta.name);
@@ -2390,7 +2448,7 @@
         openIncidentAttachmentViewer(pendingIncidentAttachment.meta, document.getElementById('inc-title').value || 'Documento adjunto');
       }
     });
-    document.getElementById('btn-preview-inc-doc').addEventListener('click', () => {
+    onById('btn-preview-inc-doc', 'click', () => {
       if (!pendingIncidentAttachment || !pendingIncidentAttachment.meta) return;
       if (pendingIncidentAttachment.mode === 'new' && pendingIncidentAttachment.dataUrl) {
         if (pendingIncidentAttachment.meta.kind === 'pdf') {
@@ -2402,13 +2460,19 @@
         openIncidentAttachmentViewer(pendingIncidentAttachment.meta, document.getElementById('inc-title').value || 'Documento adjunto');
       }
     });
-    document.getElementById('btn-remove-inc-doc').addEventListener('click', () => {
+    onById('btn-remove-inc-doc', 'click', () => {
       const previousId = pendingIncidentAttachment?.previousId || (pendingIncidentAttachment?.mode === 'existing' ? pendingIncidentAttachment.meta?.id : null);
       pendingIncidentAttachment = previousId ? { mode: 'removed', meta: null, previousId } : null;
       resetIncidentFileInputs();
       renderIncidentAttachmentPreview();
     });
-    document.getElementById('form-incident').addEventListener('submit', handleSaveIncident);
+    onById('btn-cancel-inc', 'click', closeIncidentModal);
+    onById('dialog-incident', 'close', () => {
+      setIncidentSaveBusy(false);
+      pendingIncidentAttachment = null;
+      resetIncidentFileInputs();
+    });
+    onById('form-incident', 'submit', handleSaveIncident);
 
     // Configuración FireDB y Respaldo
     document.getElementById('btn-migrate-local').addEventListener('click', handleMigrateLocalToFireDB);

@@ -7,3 +7,4 @@
 - [x] **T5:** Integrar UI dual en `#dialog-incident` (`index.html`) y lógica de captura, compresión legible, cifrado, visor lightbox/PDF y borrado limpio en `assets/js/main.js` manteniendo el resto intacto.
 - [x] **T6:** Añadir pruebas de integridad UI/RBAC en `tests/ui-integrity.test.js` y ejecutar `node --test tests/*.test.js` (100% en verde).
 - [x] **T7:** Desplegar `firestore.rules` en `seguimiento-chris-app`, actualizar `memory.md` y `AGENTS.md`, hacer commit y `git push` a GitHub Pages.
+- [x] **T8 (Hotfix TDD Red → Green):** Blindar botones **Guardar** (`#btn-save-inc`) y **Cancelar** (`#btn-cancel-inc`) en `#dialog-incident` (delegación `closest('[data-close-dialog]')`, guardado no bloqueante con `try/catch/finally`, `.file-input-hidden`, pie sticky y cache-busting `?v=` en `index.html`).
